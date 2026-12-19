@@ -13,7 +13,7 @@
     {
       "binding": "DB",
       "database_name": "creatorpilot",
-      "database_id": "REPLACE_WITH_REAL_D1_ID",
+      "database_id": "e1f73eae-e7c9-473d-8319-1c9ae3830d1d",
       "migrations_dir": "migrations"
     }
   ],
