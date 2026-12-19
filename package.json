@@ -1,0 +1,27 @@
+{
+  "name": "creatorpilot",
+  "version": "1.0.0",
+  "description": "AI content workspace on Cloudflare Workers + D1",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "migrate:remote": "wrangler d1 migrations apply creatorpilot --remote",
+    "test": "./tests/run.sh",
+    "test:e2e": "./tests/e2e.sh"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/daysayprod-hub/creatorpilot.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/daysayprod-hub/creatorpilot/issues"
+  },
+  "homepage": "https://github.com/daysayprod-hub/creatorpilot#readme",
+  "devDependencies": {
+    "wrangler": "^4.176.0"
+  },
+  "private": true
+}
