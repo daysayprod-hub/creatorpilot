@@ -106,7 +106,12 @@ export async function callGemini(env, task) {
       signal: AbortSignal.timeout(28000),
     });
   } catch { throw new HttpError(504, "ai_timeout"); }
-  if (!r.ok) throw new HttpError(502, "ai_upstream_error"); // upstream details are never leaked to clients
+  if (!r.ok) {
+    // Log status and Google's error text (never the key) for the owner; clients only get a generic code.
+    let detail = ""; try { detail = (await r.text()).slice(0, 400); } catch {}
+    console.error("gemini_upstream_error", r.status, model, detail);
+    throw new HttpError(502, "ai_upstream_error");
+  }
   const data = await r.json();
   const text = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("").trim();
   if (!text) throw new HttpError(502, "ai_empty");
