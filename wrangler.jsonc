@@ -20,7 +20,7 @@
   ],
   "vars": {
     "APP_ORIGIN": "https://creatorpilot.daysayprod.workers.dev",
-    "GEMINI_MODEL": "gemini-2.5-flash",
+    "GEMINI_MODEL": "gemini-3.5-flash-lite",
     "GLOBAL_DAILY_GENERATION_CAP": "2000",
     "PRICE_LABEL_BASIC": "",
     "PRICE_LABEL_PRO": ""
