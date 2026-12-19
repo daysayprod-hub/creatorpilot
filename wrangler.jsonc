@@ -3,6 +3,7 @@
   "name": "creatorpilot",
   "main": "src/worker.js",
   "compatibility_date": "2026-01-01",
+  "workers_dev": true,
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
@@ -18,7 +19,7 @@
     }
   ],
   "vars": {
-    "APP_ORIGIN": "https://REPLACE-WITH-YOUR-DOMAIN",
+    "APP_ORIGIN": "https://creatorpilot.daysayprod.workers.dev",
     "GEMINI_MODEL": "gemini-2.5-flash",
     "GLOBAL_DAILY_GENERATION_CAP": "2000",
     "PRICE_LABEL_BASIC": "",
