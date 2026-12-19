@@ -2,7 +2,7 @@ import { enc, now, randomId, randomToken, sha256Hex, timingSafeEqual, HttpError 
 
 const ITER = 100000; // Workers WebCrypto PBKDF2 maximum
 const SESSION_DAYS = 30;
-export const COOKIE = "__Host-cp_session";
+export const COOKIE = "__Host-lh_session";
 
 const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
 const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
@@ -84,7 +84,9 @@ export async function checkLogin(env, email, password) {
 }
 
 export const publicUser = (u) => ({
-  id: u.id, email: u.email, lang: u.lang, plan: u.plan, sub_status: u.sub_status,
+  id: u.id, email: u.email, lang: u.lang, tier: u.tier, username: u.username, bio: u.bio,
+  interests: u.interests, email_verified: !!u.email_verified, points: u.points, is_admin: !!u.is_admin,
+  bonus_credits: u.bonus_credits, sub_status: u.sub_status,
   current_period_end: u.current_period_end, cancel_at_period_end: !!u.cancel_at_period_end,
   has_billing: !!u.stripe_customer_id,
 });

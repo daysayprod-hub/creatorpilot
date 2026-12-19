@@ -19,7 +19,9 @@ export function startMocks(port = 8799) {
         if (p.includes("FORCE_FAIL")) { res.statusCode = 500; return res.end("{}"); }
         return res.end(JSON.stringify({ candidates: [{ content: { parts: [{ text }] } }], usageMetadata: { totalTokenCount: 321 } }));
       }
-      calls.stripe.push({ method: req.method, url: req.url, auth: req.headers.authorization, body });
+      if (!req.url.startsWith("/v6/")) calls.stripe.push({ method: req.method, url: req.url, auth: req.headers.authorization, body });
+      if (req.url.startsWith("/v6/latest/")) return res.end(JSON.stringify({ rates: { EUR: 1, USD: 1.1, GBP: 0.85, RUB: 100 } }));
+      if (req.method === "GET" && req.url.startsWith("/v1/invoices")) return res.end(JSON.stringify({ data: [{ id: "in_1", number: "N-1", status: "paid", amount_paid: 500, currency: "eur", created: 1700000000, hosted_invoice_url: "https://invoice.stripe.test/i/1" }] }));
       if (req.url.startsWith("/v1/checkout/sessions")) return res.end(JSON.stringify({ url: "https://checkout.stripe.test/s/abc" }));
       if (req.url.startsWith("/v1/billing_portal/sessions")) return res.end(JSON.stringify({ url: "https://portal.stripe.test/p/abc" }));
       if (req.method === "GET" && req.url.startsWith("/v1/subscriptions/")) return res.end(JSON.stringify({ id: "sub_1", items: { data: [{ id: "si_1" }] } }));

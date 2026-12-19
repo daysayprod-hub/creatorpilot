@@ -1,20 +1,22 @@
-import { json, err, securityHeaders, readJson, str, oneOf, int, clientIp, randomId, now, HttpError } from "./lib.js";
+import { json, err, readJson, str, oneOf, clientIp, randomId, now, HttpError } from "./lib.js";
 import { rateLimit, logSecurity, sameOrigin, verifyTurnstile } from "./security.js";
-import { COOKIE, getUser, register, checkLogin, createSession, sessionCookie, clearCookie, validateEmail, validatePassword, hashPassword, publicUser } from "./auth.js";
-import { PLANS, effectivePlan, reserveGeneration, releaseGeneration, addTokens, getUsage } from "./plans.js";
-import { buildTask, callGemini, shapeOutput } from "./ai.js";
-import { billingEnabled, createCheckout, createPortal, changePlan, setCancel, cancelNow, verifyWebhook, handleWebhook } from "./billing.js";
+import { getUser, register, checkLogin, createSession, sessionCookie, clearCookie, validateEmail, validatePassword, hashPassword, publicUser } from "./auth.js";
+import { TIERS, effectiveTier, tierAtLeast, reserveCredits, releaseCredits, addTokens, getUsage } from "./plans.js";
+import { TOOLS, buildTask, shapeOutput, callAI, aiConfigured } from "./ai.js";
+import { billingEnabled, createCheckout, createCreditsCheckout, listInvoices, createPortal, changePlan, setCancel, cancelNow, verifyWebhook, handleWebhook } from "./billing.js";
+import { mailConfigured, requireVerified, sendMail, createEmailToken, consumeEmailToken, mailTexts } from "./mail.js";
+import { itemsRoutes } from "./routes/items.js";
+import { gamesRoutes } from "./routes/games.js";
+import { communityRoutes, USERNAME_RE } from "./routes/community.js";
+import { ACHIEVEMENTS } from "./content.js";
 
-const STATUSES = ["idea", "draft", "ready", "posted"];
-const PLATFORMS = ["TikTok", "YouTube Shorts", "Instagram Reels", "YouTube", "LinkedIn", "Blog", "Other"];
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const CURRENCIES = ["EUR", "USD", "GBP", "RUB", "CHF", "PLN", "CZK", "TRY", "UAH", "KZT", "CNY", "JPY", "INR", "CAD", "AUD"];
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    try {
-      return await route(request, env, url);
-    } catch (e) {
+    try { return await route(request, env, url); }
+    catch (e) {
       if (e instanceof HttpError) return err(e.status, e.code);
       console.error("unhandled", e?.stack || e);
       return err(500, "server_error");
@@ -22,13 +24,23 @@ export default {
   },
 };
 
+function affiliateLinks(env) {
+  try {
+    const a = JSON.parse(env.AFFILIATE_LINKS || "[]");
+    return a.filter((x) => x && typeof x.title === "string" && /^https:\/\//.test(x.url)).slice(0, 8).map((x) => ({ title: x.title.slice(0, 80), url: x.url, desc: String(x.desc || "").slice(0, 160) }));
+  } catch { return []; }
+}
+async function sendVerification(env, user, lang) {
+  const token = await createEmailToken(env, user.id, "verify", 86400);
+  const t = mailTexts(lang, "verify", `${env.APP_ORIGIN}/app/#/verify/${token}`);
+  return sendMail(env, user.email, t.subject, t.body);
+}
+
 async function route(request, env, url) {
-  const path = url.pathname;
-  const method = request.method;
+  const path = url.pathname, method = request.method;
   if (!path.startsWith("/api/")) return env.ASSETS.fetch(request);
   const ip = clientIp(request);
 
-  // Stripe webhook: authenticated by signature only (no cookies, no origin).
   if (path === "/api/stripe/webhook") {
     if (method !== "POST") throw new HttpError(405, "method_not_allowed");
     const raw = await request.text();
@@ -44,7 +56,7 @@ async function route(request, env, url) {
     if (!ins.meta.changes) return json({ received: true, duplicate: true });
     try { await handleWebhook(env, event); }
     catch (e) {
-      await env.DB.prepare("DELETE FROM stripe_events WHERE event_id=?").bind(event.id).run(); // allow Stripe retry
+      await env.DB.prepare("DELETE FROM stripe_events WHERE event_id=?").bind(event.id).run();
       console.error("webhook failed", e?.stack || e);
       throw new HttpError(500, "webhook_failed");
     }
@@ -56,7 +68,6 @@ async function route(request, env, url) {
     await logSecurity(env, "ip_rate_limited", { ip });
     return err(429, "rate_limited", { "Retry-After": "30" });
   }
-
   const unsafe = method !== "GET" && method !== "HEAD";
   if (unsafe && !sameOrigin(request, url)) {
     await logSecurity(env, "csrf_blocked", { ip, detail: path });
@@ -67,12 +78,44 @@ async function route(request, env, url) {
     return json({
       turnstileSiteKey: env.TURNSTILE_SITEKEY || null,
       billingEnabled: billingEnabled(env),
-      priceLabels: { basic: env.PRICE_LABEL_BASIC || null, pro: env.PRICE_LABEL_PRO || null },
-      plans: PLANS,
+      priceLabels: { plus: env.PRICE_LABEL_PLUS || null, pro: env.PRICE_LABEL_PRO || null, credits100: env.PRICE_LABEL_CREDITS || null },
+      tiers: TIERS,
+      tools: Object.fromEntries(Object.entries(TOOLS).map(([k, v]) => [k, { min: v.min, cost: v.cost }])),
+      features: { ai: aiConfigured(env), mail: mailConfigured(env), games: !!env.GAME_SECRET },
+      ads: env.ADSENSE_CLIENT ? { client: env.ADSENSE_CLIENT } : null,
+      affiliate: affiliateLinks(env),
+      analytics: env.CF_ANALYTICS_TOKEN ? { cfToken: env.CF_ANALYTICS_TOKEN } : null,
+      achievements: ACHIEVEMENTS,
     });
   }
 
-  // ---- unauthenticated auth endpoints ----
+  // ---- public endpoints ----
+  if (path === "/api/rates" && method === "GET") {
+    const base = (url.searchParams.get("base") || "EUR").toUpperCase();
+    if (!CURRENCIES.includes(base)) throw new HttpError(400, "invalid_field");
+    let row = await env.DB.prepare("SELECT json,fetched_at FROM rates_cache WHERE base=?").bind(base).first();
+    if (!row || now() - row.fetched_at > 6 * 3600) {
+      try { // fixed host: no user-controlled URL (SSRF-safe)
+        const r = await fetch(`${env.RATES_API_BASE || "https://open.er-api.com"}/v6/latest/${base}`, { signal: AbortSignal.timeout(8000) });
+        const d = await r.json();
+        if (r.ok && d?.rates) {
+          const rates = Object.fromEntries(CURRENCIES.filter((c) => typeof d.rates[c] === "number").map((c) => [c, d.rates[c]]));
+          row = { json: JSON.stringify({ base, rates }), fetched_at: now() };
+          await env.DB.prepare("INSERT OR REPLACE INTO rates_cache(base,json,fetched_at) VALUES(?,?,?)").bind(base, row.json, row.fetched_at).run();
+        }
+      } catch { /* fall back to stale cache */ }
+    }
+    if (!row) throw new HttpError(503, "rates_unavailable");
+    return json({ ...JSON.parse(row.json), fetched_at: row.fetched_at });
+  }
+  if (path === "/api/leads" && method === "POST") {
+    const b = await readJson(request);
+    if (!(await rateLimit(env, `lead:${ip}`, 3, 3600)).ok) return err(429, "rate_limited");
+    if (!(await verifyTurnstile(env, b.turnstile, ip))) throw new HttpError(400, "bot_check_failed");
+    await env.DB.prepare("INSERT INTO leads(id,name,email,company,team_size,message,ip,created_at) VALUES(?,?,?,?,?,?,?,?)")
+      .bind(randomId(), str(b.name, 100, { required: true }), validateEmail(b.email), str(b.company, 150, { required: true }), str(b.team_size, 30) || null, str(b.message, 1500) || null, ip, now()).run();
+    return json({ ok: true }, 201);
+  }
   if (path === "/api/auth/register" && method === "POST") {
     const body = await readJson(request);
     if (!(await rateLimit(env, `reg:h:${ip}`, 5, 3600)).ok || !(await rateLimit(env, `reg:d:${ip}`, 15, 86400)).ok) {
@@ -81,57 +124,97 @@ async function route(request, env, url) {
     }
     if (!(await verifyTurnstile(env, body.turnstile, ip))) throw new HttpError(400, "bot_check_failed");
     if (body.accept_terms !== true) throw new HttpError(400, "terms_required");
-    const email = validateEmail(body.email);
-    const password = validatePassword(body.password);
+    const email = validateEmail(body.email), password = validatePassword(body.password);
     const id = await register(env, email, password, body.lang);
+    let user = await env.DB.prepare("SELECT * FROM users WHERE id=?").bind(id).first();
+    if (mailConfigured(env)) await sendVerification(env, user, user.lang);
     const token = await createSession(env, id);
-    const user = await env.DB.prepare("SELECT * FROM users WHERE id=?").bind(id).first();
     return json({ user: publicUser(user) }, 201, { "Set-Cookie": sessionCookie(token) });
   }
   if (path === "/api/auth/login" && method === "POST") {
     const body = await readJson(request);
     const email = typeof body.email === "string" ? body.email.trim().toLowerCase().slice(0, 254) : "";
-    const ipRl = await rateLimit(env, `login:ip:${ip}`, 20, 900);
-    const emRl = await rateLimit(env, `login:em:${email}`, 6, 900);
+    const ipRl = await rateLimit(env, `login:ip:${ip}`, 20, 900), emRl = await rateLimit(env, `login:em:${email}`, 6, 900);
     if (!ipRl.ok || !emRl.ok) {
       await logSecurity(env, "login_rate_limited", { ip, detail: email });
       return err(429, "rate_limited", { "Retry-After": String(Math.max(ipRl.retryAfter, emRl.retryAfter)) });
     }
     if (typeof body.password !== "string" || body.password.length > 128 || !email) throw new HttpError(400, "invalid_credentials");
     const user = await checkLogin(env, email, body.password);
-    if (!user) {
-      await logSecurity(env, "login_failed", { ip, detail: email });
-      throw new HttpError(401, "invalid_credentials");
-    }
-    const token = await createSession(env, user.id);
-    return json({ user: publicUser(user) }, 200, { "Set-Cookie": sessionCookie(token) });
+    if (!user) { await logSecurity(env, "login_failed", { ip, detail: email }); throw new HttpError(401, "invalid_credentials"); }
+    return json({ user: publicUser(user) }, 200, { "Set-Cookie": sessionCookie(await createSession(env, user.id)) });
+  }
+  if (path === "/api/auth/forgot" && method === "POST") {
+    const body = await readJson(request);
+    if (!mailConfigured(env)) throw new HttpError(503, "mail_not_configured");
+    if (!(await rateLimit(env, `forgot:ip:${ip}`, 5, 3600)).ok) return err(429, "rate_limited");
+    const email = typeof body.email === "string" ? body.email.trim().toLowerCase().slice(0, 254) : "";
+    if (!(await rateLimit(env, `forgot:em:${email}`, 3, 3600)).ok) return json({ ok: true });
+    const u = email ? await env.DB.prepare("SELECT * FROM users WHERE email=?").bind(email).first() : null;
+    if (u) { const token = await createEmailToken(env, u.id, "reset", 3600); const t = mailTexts(u.lang, "reset", `${env.APP_ORIGIN}/app/#/reset/${token}`); await sendMail(env, u.email, t.subject, t.body); }
+    return json({ ok: true }); // same answer whether or not the account exists
+  }
+  if (path === "/api/auth/reset" && method === "POST") {
+    const body = await readJson(request);
+    if (!(await rateLimit(env, `reset:ip:${ip}`, 10, 3600)).ok) return err(429, "rate_limited");
+    const pw = validatePassword(body.password);
+    const uid = await consumeEmailToken(env, body.token, "reset");
+    if (!uid) throw new HttpError(400, "invalid_token");
+    const { hash, salt } = await hashPassword(pw);
+    await env.DB.prepare("UPDATE users SET pw_hash=?, pw_salt=?, email_verified=1 WHERE id=?").bind(hash, salt, uid).run();
+    await env.DB.prepare("DELETE FROM sessions WHERE user_id=?").bind(uid).run();
+    await logSecurity(env, "password_reset", { ip, userId: uid });
+    return json({ ok: true });
+  }
+  if (path === "/api/auth/verify" && method === "POST") {
+    const body = await readJson(request);
+    if (!(await rateLimit(env, `verify:ip:${ip}`, 20, 3600)).ok) return err(429, "rate_limited");
+    const uid = await consumeEmailToken(env, body.token, "verify");
+    if (!uid) throw new HttpError(400, "invalid_token");
+    await env.DB.prepare("UPDATE users SET email_verified=1 WHERE id=?").bind(uid).run();
+    return json({ ok: true });
   }
 
   // ---- everything below needs a session ----
   const user = await getUser(env, request);
   if (!user) throw new HttpError(401, "unauthorized");
+  const tier = effectiveTier(user);
+  const ctx = { request, env, url, path, method, ip, user, tier };
 
   if (path === "/api/auth/logout" && method === "POST") {
     await env.DB.prepare("DELETE FROM sessions WHERE token_hash=?").bind(user._token_hash).run();
     return json({ ok: true }, 200, { "Set-Cookie": clearCookie() });
   }
-  const plan = effectivePlan(user);
-
+  if (path === "/api/auth/resend" && method === "POST") {
+    if (!mailConfigured(env)) throw new HttpError(503, "mail_not_configured");
+    if (user.email_verified) return json({ ok: true });
+    if (!(await rateLimit(env, `resend:${user.id}`, 3, 3600)).ok) return err(429, "rate_limited");
+    await sendVerification(env, user, user.lang);
+    return json({ ok: true });
+  }
   if (path === "/api/me" && method === "GET") {
-    return json({ user: publicUser(user), effectivePlan: plan, limits: PLANS[plan], usage: await getUsage(env, user.id) });
+    return json({ user: publicUser(user), effectiveTier: tier, limits: TIERS[tier], usage: await getUsage(env, user.id) });
   }
   if (path === "/api/me" && method === "PATCH") {
-    const body = await readJson(request);
-    const lang = oneOf(body.lang, ["en", "ru"], user.lang);
-    await env.DB.prepare("UPDATE users SET lang=? WHERE id=?").bind(lang, user.id).run();
+    const b = await readJson(request);
+    const lang = oneOf(b.lang, ["en", "ru"], user.lang);
+    let username = user.username;
+    if (b.username !== undefined) {
+      const u = String(b.username).trim().toLowerCase();
+      if (!USERNAME_RE.test(u)) throw new HttpError(400, "invalid_username");
+      username = u;
+    }
+    const bio = b.bio !== undefined ? str(b.bio, 160) || null : user.bio;
+    const interests = b.interests !== undefined ? str(b.interests, 200) || null : user.interests;
+    try { await env.DB.prepare("UPDATE users SET lang=?, username=?, bio=?, interests=? WHERE id=?").bind(lang, username, bio, interests, user.id).run(); }
+    catch (e) { if (String(e).includes("UNIQUE")) throw new HttpError(409, "username_taken"); throw e; }
     return json({ ok: true });
   }
   if (path === "/api/me/password" && method === "POST") {
-    const body = await readJson(request);
+    const b = await readJson(request);
     if (!(await rateLimit(env, `pw:${user.id}`, 5, 900)).ok) return err(429, "rate_limited");
-    const cur = await checkLogin(env, user.email, String(body.current || "").slice(0, 128));
-    if (!cur) throw new HttpError(401, "invalid_credentials");
-    const { hash, salt } = await hashPassword(validatePassword(body.password));
+    if (!(await checkLogin(env, user.email, String(b.current || "").slice(0, 128)))) throw new HttpError(401, "invalid_credentials");
+    const { hash, salt } = await hashPassword(validatePassword(b.password));
     await env.DB.prepare("UPDATE users SET pw_hash=?, pw_salt=? WHERE id=?").bind(hash, salt, user.id).run();
     await env.DB.prepare("DELETE FROM sessions WHERE user_id=? AND token_hash<>?").bind(user.id, user._token_hash).run();
     return json({ ok: true });
@@ -139,16 +222,20 @@ async function route(request, env, url) {
   if (path === "/api/me/export" && method === "GET") {
     const q = (sql) => env.DB.prepare(sql).bind(user.id).all().then((r) => r.results);
     return json({
-      account: { email: user.email, lang: user.lang, plan: user.plan, created_at: user.created_at },
+      account: { email: user.email, username: user.username, bio: user.bio, interests: user.interests, lang: user.lang, tier: user.tier, points: user.points, created_at: user.created_at },
       generations: await q("SELECT id,tool,input,output,created_at FROM generations WHERE user_id=?"),
-      posts: await q("SELECT id,title,platform,planned_date,status,body,created_at FROM posts WHERE user_id=?"),
-      metrics: await q("SELECT id,name,platform,views,likes,comments,retention,created_at FROM metrics WHERE user_id=?"),
-    }, 200, { "Content-Disposition": 'attachment; filename="creatorpilot-export.json"' });
+      items: await q("SELECT id,kind,title,note,done,due,data,created_at FROM items WHERE user_id=?"),
+      scores: await q("SELECT game,score,created_at FROM scores WHERE user_id=?"),
+      achievements: await q("SELECT code,at FROM achievements WHERE user_id=?"),
+      community_posts: await q("SELECT id,community,body,created_at FROM cposts WHERE user_id=?"),
+      community_comments: await q("SELECT id,post_id,body,created_at FROM ccomments WHERE user_id=?"),
+      legacy_posts: await q("SELECT id,title,platform,planned_date,status,body,created_at FROM posts WHERE user_id=?"),
+    }, 200, { "Content-Disposition": 'attachment; filename="lifehub-export.json"' });
   }
   if (path === "/api/me" && method === "DELETE") {
-    const body = await readJson(request);
+    const b = await readJson(request);
     if (!(await rateLimit(env, `del:${user.id}`, 5, 900)).ok) return err(429, "rate_limited");
-    if (!(await checkLogin(env, user.email, String(body.password || "").slice(0, 128)))) throw new HttpError(401, "invalid_credentials");
+    if (!(await checkLogin(env, user.email, String(b.password || "").slice(0, 128)))) throw new HttpError(401, "invalid_credentials");
     await cancelNow(env, user);
     await env.DB.prepare("DELETE FROM users WHERE id=?").bind(user.id).run(); // FK cascade removes all user data
     return json({ ok: true }, 200, { "Set-Cookie": clearCookie() });
@@ -157,44 +244,31 @@ async function route(request, env, url) {
   // ---- AI ----
   let m;
   if ((m = path.match(/^\/api\/ai\/([a-z]+)$/)) && method === "POST") {
-    const tool = m[1];
-    if (!PLANS[plan].tools.includes(tool)) {
-      if (["ideas", "script", "titles", "hashtags", "plan"].includes(tool)) throw new HttpError(403, "plan_required");
-      throw new HttpError(404, "unknown_tool");
-    }
-    const body = await readJson(request);
-    const task = buildTask(tool, body, plan);
+    const def = TOOLS[m[1]];
+    if (!def) throw new HttpError(404, "unknown_tool");
+    if (!tierAtLeast(tier, def.min)) throw new HttpError(403, "plan_required");
+    if (requireVerified(env) && !user.email_verified) throw new HttpError(403, "email_unverified");
+    const body = await readJson(request, 20000);
+    const task = buildTask(m[1], body, tier, TIERS[tier]);
     const rl = await rateLimit(env, `ai:${user.id}`, 10, 60);
-    if (!rl.ok) {
-      await logSecurity(env, "ai_rate_limited", { ip, userId: user.id });
-      return err(429, "rate_limited", { "Retry-After": String(rl.retryAfter) });
-    }
-    if (!env.GEMINI_API_KEY) throw new HttpError(503, "ai_not_configured");
-    const res = await reserveGeneration(env, user, plan);
+    if (!rl.ok) { await logSecurity(env, "ai_rate_limited", { ip, userId: user.id }); return err(429, "rate_limited", { "Retry-After": String(rl.retryAfter) }); }
+    if (!aiConfigured(env)) throw new HttpError(503, "ai_not_configured");
+    const res = await reserveCredits(env, user, tier, task.cost);
     if (!res.ok) {
-      if (res.reason === "quota_exceeded") await logSecurity(env, "quota_hit", { ip, userId: user.id, detail: plan });
+      if (res.reason === "quota_exceeded") await logSecurity(env, "quota_hit", { ip, userId: user.id, detail: tier });
       throw new HttpError(res.reason === "quota_exceeded" ? 402 : 503, res.reason);
     }
     let out, tokens;
-    try {
-      const r = await callGemini(env, task);
-      tokens = r.tokens;
-      out = shapeOutput(tool, r.text, task);
-    } catch (e) {
-      await releaseGeneration(env, user.id); // failed calls do not consume quota
-      throw e;
-    }
+    try { const r = await callAI(env, task); tokens = r.tokens; out = shapeOutput(task, r.text); }
+    catch (e) { await releaseCredits(env, user.id, res); throw e; } // failed calls cost nothing
     await addTokens(env, user.id, tokens);
     const id = randomId();
     await env.DB.prepare("INSERT INTO generations(id,user_id,tool,input,output,tokens,created_at) VALUES(?,?,?,?,?,?,?)")
-      .bind(id, user.id, tool, JSON.stringify(task.input), JSON.stringify(out), tokens, now()).run();
-    await env.DB.prepare(
-      "DELETE FROM generations WHERE user_id=? AND id NOT IN (SELECT id FROM generations WHERE user_id=? ORDER BY created_at DESC, rowid DESC LIMIT ?)"
-    ).bind(user.id, user.id, PLANS[plan].maxHistory).run();
+      .bind(id, user.id, m[1], JSON.stringify(task.input), JSON.stringify(out), tokens, now()).run();
+    await env.DB.prepare("DELETE FROM generations WHERE user_id=? AND id NOT IN (SELECT id FROM generations WHERE user_id=? ORDER BY created_at DESC, rowid DESC LIMIT ?)")
+      .bind(user.id, user.id, TIERS[tier].maxHistory).run();
     return json({ id, ...out, usage: await getUsage(env, user.id) });
   }
-
-  // ---- history ----
   if (path === "/api/history" && method === "GET") {
     const rows = await env.DB.prepare("SELECT id,tool,input,output,created_at FROM generations WHERE user_id=? ORDER BY created_at DESC, rowid DESC LIMIT 100").bind(user.id).all();
     return json({ items: rows.results.map((r) => ({ ...r, input: JSON.parse(r.input), output: JSON.parse(r.output) })) });
@@ -204,64 +278,19 @@ async function route(request, env, url) {
     return json({ ok: true });
   }
 
-  // ---- planner ----
-  if (path === "/api/posts" && method === "GET") {
-    const rows = await env.DB.prepare("SELECT id,title,platform,planned_date,status,body FROM posts WHERE user_id=? ORDER BY created_at DESC LIMIT 500").bind(user.id).all();
-    return json({ items: rows.results });
-  }
-  if (path === "/api/posts" && method === "POST") {
-    const body = await readJson(request, 40000);
-    const cnt = await env.DB.prepare("SELECT COUNT(*) c FROM posts WHERE user_id=?").bind(user.id).first();
-    if (cnt.c >= PLANS[plan].maxPosts) throw new HttpError(402, "posts_limit");
-    const title = str(body.title, 200, { required: true });
-    const date = str(body.planned_date, 10);
-    if (date && !DATE_RE.test(date)) throw new HttpError(400, "invalid_field");
-    const id = randomId();
-    await env.DB.prepare("INSERT INTO posts(id,user_id,title,platform,planned_date,status,body,created_at) VALUES(?,?,?,?,?,?,?,?)")
-      .bind(id, user.id, title, oneOf(body.platform, PLATFORMS, "Other"), date || null, oneOf(body.status, STATUSES, "idea"), str(body.body, 20000) || null, now()).run();
-    return json({ id }, 201);
-  }
-  if ((m = path.match(/^\/api\/posts\/([0-9a-f]{32})$/))) {
-    if (method === "PATCH") {
-      const body = await readJson(request);
-      const r = await env.DB.prepare("UPDATE posts SET status=? WHERE id=? AND user_id=?").bind(oneOf(body.status, STATUSES, null) ?? (() => { throw new HttpError(400, "invalid_field"); })(), m[1], user.id).run();
-      if (!r.meta.changes) throw new HttpError(404, "not_found");
-      return json({ ok: true });
-    }
-    if (method === "DELETE") {
-      await env.DB.prepare("DELETE FROM posts WHERE id=? AND user_id=?").bind(m[1], user.id).run();
-      return json({ ok: true });
-    }
-  }
-
-  // ---- analytics (manual entry) ----
-  if (path === "/api/metrics" && method === "GET") {
-    const rows = await env.DB.prepare("SELECT id,name,platform,views,likes,comments,retention,created_at FROM metrics WHERE user_id=? ORDER BY created_at DESC LIMIT 500").bind(user.id).all();
-    return json({ items: rows.results });
-  }
-  if (path === "/api/metrics" && method === "POST") {
-    const body = await readJson(request);
-    const cnt = await env.DB.prepare("SELECT COUNT(*) c FROM metrics WHERE user_id=?").bind(user.id).first();
-    if (cnt.c >= PLANS[plan].maxPosts) throw new HttpError(402, "posts_limit");
-    const id = randomId();
-    await env.DB.prepare("INSERT INTO metrics(id,user_id,name,platform,views,likes,comments,retention,created_at) VALUES(?,?,?,?,?,?,?,?,?)")
-      .bind(id, user.id, str(body.name, 200, { required: true }), oneOf(body.platform, PLATFORMS, "Other"),
-        int(body.views, 0, 1e10, 0), int(body.likes, 0, 1e10, 0), int(body.comments, 0, 1e10, 0), int(body.retention, 0, 100, 0), now()).run();
-    return json({ id }, 201);
-  }
-  if ((m = path.match(/^\/api\/metrics\/([0-9a-f]{32})$/)) && method === "DELETE") {
-    await env.DB.prepare("DELETE FROM metrics WHERE id=? AND user_id=?").bind(m[1], user.id).run();
-    return json({ ok: true });
-  }
+  for (const h of [itemsRoutes, gamesRoutes, communityRoutes]) { const r = await h(ctx); if (r) return r; }
 
   // ---- billing ----
+  if (path === "/api/billing/invoices" && method === "GET") return json({ items: await listInvoices(env, user) });
   if (path.startsWith("/api/billing/") && method === "POST") {
     if (!(await rateLimit(env, `bill:${user.id}`, 10, 300)).ok) return err(429, "rate_limited");
-    const body = await readJson(request);
+    const b = await readJson(request);
     const act = path.slice("/api/billing/".length);
-    if (act === "checkout") return json({ url: await createCheckout(env, user, oneOf(body.plan, ["basic", "pro"], null) ?? (() => { throw new HttpError(400, "invalid_plan"); })()) });
+    const planArg = () => oneOf(b.plan, ["plus", "pro"], null) ?? (() => { throw new HttpError(400, "invalid_plan"); })();
+    if (act === "checkout") return json({ url: await createCheckout(env, user, planArg()) });
+    if (act === "credits") return json({ url: await createCreditsCheckout(env, user) });
     if (act === "portal") return json({ url: await createPortal(env, user) });
-    if (act === "change") { await changePlan(env, user, oneOf(body.plan, ["basic", "pro"], null) ?? (() => { throw new HttpError(400, "invalid_plan"); })()); return json({ ok: true, pending: "awaiting_webhook" }); }
+    if (act === "change") { await changePlan(env, user, planArg()); return json({ ok: true, pending: "awaiting_webhook" }); }
     if (act === "cancel") { await setCancel(env, user, true); return json({ ok: true, pending: "awaiting_webhook" }); }
     if (act === "resume") { await setCancel(env, user, false); return json({ ok: true, pending: "awaiting_webhook" }); }
   }

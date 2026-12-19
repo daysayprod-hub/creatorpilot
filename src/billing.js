@@ -1,9 +1,9 @@
 import { enc, now, timingSafeEqual, HttpError } from "./lib.js";
 import { logSecurity } from "./security.js";
 
-export const billingEnabled = (env) => !!(env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET && env.STRIPE_PRICE_BASIC && env.STRIPE_PRICE_PRO);
-const priceFor = (env, plan) => (plan === "basic" ? env.STRIPE_PRICE_BASIC : plan === "pro" ? env.STRIPE_PRICE_PRO : null);
-const planForPrice = (env, id) => (id === env.STRIPE_PRICE_BASIC ? "basic" : id === env.STRIPE_PRICE_PRO ? "pro" : null);
+export const billingEnabled = (env) => !!(env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET && env.STRIPE_PRICE_PLUS && env.STRIPE_PRICE_PRO);
+const priceFor = (env, plan) => (plan === "plus" ? env.STRIPE_PRICE_PLUS : plan === "pro" ? env.STRIPE_PRICE_PRO : null);
+const planForPrice = (env, id) => (id === env.STRIPE_PRICE_PLUS ? "plus" : id === env.STRIPE_PRICE_PRO ? "pro" : null);
 
 function form(obj) {
   const p = new URLSearchParams();
@@ -35,8 +35,8 @@ export async function createCheckout(env, user, plan) {
     mode: "subscription",
     "line_items": { 0: { price, quantity: 1 } },
     client_reference_id: user.id,
-    success_url: `${env.APP_ORIGIN}/?checkout=success`,
-    cancel_url: `${env.APP_ORIGIN}/?checkout=cancel`,
+    success_url: `${env.APP_ORIGIN}/app/#/account?checkout=success`,
+    cancel_url: `${env.APP_ORIGIN}/app/#/pricing?checkout=cancel`,
     allow_promotion_codes: "false",
     billing_address_collection: "required",
     metadata: { user_id: user.id },
@@ -50,7 +50,7 @@ export async function createCheckout(env, user, plan) {
 }
 export async function createPortal(env, user) {
   if (!user.stripe_customer_id) throw new HttpError(400, "no_billing_account");
-  const s = await stripe(env, "POST", "/billing_portal/sessions", { customer: user.stripe_customer_id, return_url: `${env.APP_ORIGIN}/` });
+  const s = await stripe(env, "POST", "/billing_portal/sessions", { customer: user.stripe_customer_id, return_url: `${env.APP_ORIGIN}/app/#/account` });
   return s.url;
 }
 export async function changePlan(env, user, plan) {
@@ -87,6 +87,39 @@ export async function verifyWebhook(secret, rawBody, header, tolerance = 300) {
   return sigs.some((s) => timingSafeEqual(s, hex));
 }
 
+export const CREDIT_PACKS = { 100: 100 }; // price id -> credits is resolved via env; amount allowlist below
+export async function createCreditsCheckout(env, user) {
+  if (!env.STRIPE_PRICE_CREDITS_100) throw new HttpError(503, "billing_not_configured");
+  const s = await stripe(env, "POST", "/checkout/sessions", {
+    mode: "payment",
+    line_items: { 0: { price: env.STRIPE_PRICE_CREDITS_100, quantity: 1 } },
+    client_reference_id: user.id,
+    success_url: `${env.APP_ORIGIN}/app/#/account?checkout=credits`,
+    cancel_url: `${env.APP_ORIGIN}/app/#/pricing?checkout=cancel`,
+    billing_address_collection: "required",
+    invoice_creation: { enabled: "true" },
+    metadata: { user_id: user.id, kind: "credits_100" },
+    ...(user.stripe_customer_id ? { customer: user.stripe_customer_id } : { customer_email: user.email }),
+  });
+  return s.url;
+}
+export async function listInvoices(env, user) {
+  if (!user.stripe_customer_id || !billingEnabled(env)) return [];
+  const r = await stripe(env, "GET", `/invoices?customer=${encodeURIComponent(user.stripe_customer_id)}&limit=24`);
+  return (r.data || []).map((i) => ({
+    id: i.id, number: i.number, status: i.status, amount: i.amount_paid ?? i.total, currency: i.currency,
+    created: i.created, url: i.hosted_invoice_url || null,
+  }));
+}
+async function grantCredits(env, o) {
+  // Only a verified webhook with payment_status=paid grants credits; idempotent per Checkout Session.
+  if (o.mode !== "payment" || o.payment_status !== "paid" || o.metadata?.kind !== "credits_100" || !o.client_reference_id) return;
+  if (o.amount_total !== 299 || o.currency !== "eur") { await logSecurity(env, "credits_amount_mismatch", { detail: `${o.id} ${o.amount_total} ${o.currency}` }); return; }
+  const ins = await env.DB.prepare("INSERT OR IGNORE INTO credit_grants(session_id,user_id,credits,at) VALUES(?,?,?,?)").bind(o.id, o.client_reference_id, 100, now()).run();
+  if (!ins.meta.changes) return;
+  await env.DB.prepare("UPDATE users SET bonus_credits=bonus_credits+100 WHERE id=?").bind(o.client_reference_id).run();
+}
+
 async function findUser(env, customerId, userId) {
   let u = customerId ? await env.DB.prepare("SELECT * FROM users WHERE stripe_customer_id=?").bind(customerId).first() : null;
   if (!u && userId) u = await env.DB.prepare("SELECT * FROM users WHERE id=?").bind(userId).first();
@@ -102,7 +135,7 @@ async function applySubscription(env, sub, eventCreated) {
   const paid = ["active", "trialing"].includes(sub.status);
   const ended = ["canceled", "unpaid", "incomplete_expired"].includes(sub.status);
   await env.DB.prepare(
-    "UPDATE users SET stripe_customer_id=COALESCE(stripe_customer_id,?), stripe_subscription_id=?, sub_status=?, plan=?, current_period_end=?, cancel_at_period_end=?, sub_event_at=? WHERE id=?"
+    "UPDATE users SET stripe_customer_id=COALESCE(stripe_customer_id,?), stripe_subscription_id=?, sub_status=?, tier=?, current_period_end=?, cancel_at_period_end=?, sub_event_at=? WHERE id=?"
   ).bind(sub.customer, ended ? null : sub.id, sub.status, paid ? plan : "free",
     sub.items?.data?.[0]?.current_period_end ?? sub.current_period_end ?? null, sub.cancel_at_period_end ? 1 : 0, eventCreated, user.id).run();
 }
@@ -114,12 +147,16 @@ export async function handleWebhook(env, event) {
       if (o.customer && o.client_reference_id) {
         await env.DB.prepare("UPDATE users SET stripe_customer_id=? WHERE id=? AND stripe_customer_id IS NULL").bind(o.customer, o.client_reference_id).run();
       }
+      await grantCredits(env, o);
       break; // entitlement is granted by the subscription event, never by the redirect or this event alone
     }
     case "customer.subscription.created":
     case "customer.subscription.updated":
     case "customer.subscription.deleted":
       await applySubscription(env, event.type.endsWith("deleted") ? { ...o, status: "canceled" } : o, event.created);
+      break;
+    case "checkout.session.async_payment_succeeded":
+      await grantCredits(env, { ...o, payment_status: "paid" });
       break;
     case "invoice.payment_failed":
       await logSecurity(env, "payment_failed", { detail: `${o.customer} ${o.id}` });
