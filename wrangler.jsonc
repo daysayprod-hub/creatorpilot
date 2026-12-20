@@ -23,7 +23,8 @@
     "GEMINI_MODEL": "gemini-3.5-flash-lite",
     "GLOBAL_DAILY_GENERATION_CAP": "2000",
     "PRICE_LABEL_PLUS": "€5",
-    "PRICE_LABEL_PRO": "€15"
+    "PRICE_LABEL_PRO": "€15",
+    "PRICE_LABEL_CREDITS": "€2.99"
   },
   "observability": { "enabled": true }
 }

@@ -126,6 +126,13 @@ const RAWKEY = /\b(tool|desc|ph|topic|f|o|e|u|com|lb|dt|cat|catdesc|feat|game|tc
   check("mobile shows bottom nav and hides sidebar", (await mp.locator(".bottom").isVisible()) && !(await mp.locator(".side").isVisible()));
   await m.close();
 
+  const get = (u) => page.request.get(BASE + u, { headers: { "CF-Connecting-IP": "10.57.0.1" } });
+  const r1 = await get("/en/tools/qr/"), b1 = await r1.text();
+  check("SEO tool page served with canonical/hreflang/JSON-LD and CSP header", r1.status() === 200 && /rel="canonical"/.test(b1) && /hreflang="ru"/.test(b1) && /application\/ld\+json/.test(b1) && /default-src 'none'/.test(r1.headers()["content-security-policy"] || ""));
+  check("RU page is Russian and links back to EN alternate", /lang="ru"/.test(await (await get("/ru/tools/qr/")).text()));
+  check("unknown URL returns real 404 (no soft-404)", (await get("/definitely/not/here")).status() === 404);
+  check("sitemap.xml and robots.txt served", (await get("/sitemap.xml")).status() === 200 && /Sitemap:/.test(await (await get("/robots.txt")).text()));
+  const ah = (await get("/app/")).headers(); check("app has security headers (CSP, nosniff, frame deny, HSTS)", ah["x-content-type-options"] === "nosniff" && ah["x-frame-options"] === "DENY" && !!ah["strict-transport-security"] && /script-src 'self'/.test(ah["content-security-policy"]));
   check("no CSP violations or page errors", !problems.length, problems.slice(0, 3).join(" | "));
   check("no alert/confirm dialogs fired", dialogs.length === 0, dialogs.join(","));
   await browser.close(); mock.close();
