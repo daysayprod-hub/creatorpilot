@@ -91,3 +91,6 @@ input,textarea,select{border-radius:14px}
 .drawer .foot{display:flex;gap:8px;padding:12px;border-top:1px solid var(--line)}
 .bottom button{all:unset;display:grid;justify-items:center;gap:1px;color:var(--muted);font-size:.68rem;font-weight:600;padding:4px 2px;cursor:pointer}.bottom button .ic{font-size:1.25rem}
 @media(max-width:860px){.stat small{font-size:.7rem}.stat b{font-size:.9rem}.top .stat{gap:10px}.search{display:none}.top .tl{display:none}}
+@media(max-width:860px){.grid .card{padding:14px 12px}.grid .card h3{font-size:.92rem;hyphens:auto;-webkit-hyphens:auto}.card h2,.card h3{overflow-wrap:break-word}.bottom a span:last-child,.bottom button span:last-child{white-space:nowrap}}
+@media(max-width:340px){.grid .card h3{font-size:.85rem}.bottom a,.bottom button{font-size:.62rem}}
+a.btn{text-decoration:none}
