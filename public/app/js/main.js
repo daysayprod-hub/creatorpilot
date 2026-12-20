@@ -1,0 +1,120 @@
+import { h, t, hasKey, state, api, ls, setLang, LANGS, go, refreshMe, tier, tierOk, btn } from "./core.js";
+import * as T from "./tools.js";
+import * as G from "./games.js";
+import * as V from "./views.js";
+
+const CATS = [["ai", "🤖"], ["tools", "🧰"], ["fun", "🎮"], ["learn", "🎓"], ["create", "🎨"], ["life", "📅"], ["work", "💼"], ["community", "👥"]];
+// id, categories, icon, render(meta). AI tools take min tier/cost from the server config.
+const REG = [
+  ...["assistant", "write", "ideas", "improve", "recommend", "analyze"].map((id) => ({ id, cats: ["ai"], ai: true })),
+  { id: "study", cats: ["ai", "learn"], ai: true }, { id: "work", cats: ["ai", "work"], ai: true },
+  { id: "calc", cats: ["tools"], r: T.calc }, { id: "percent", cats: ["tools"], r: T.percent }, { id: "loan", cats: ["tools"], r: T.loan }, { id: "bmi", cats: ["tools"], r: T.bmi }, { id: "dates", cats: ["tools"], r: T.dates },
+  { id: "units", cats: ["tools"], r: T.units }, { id: "currency", cats: ["tools"], r: T.currency }, { id: "qr", cats: ["tools"], r: T.qr }, { id: "password", cats: ["tools"], r: T.password },
+  { id: "textcheck", cats: ["tools"], r: T.textcheck }, { id: "proofread", cats: ["tools"], ai: true }, { id: "json", cats: ["tools"], r: T.jsontool }, { id: "base64", cats: ["tools"], r: T.base64 },
+  { id: "hash", cats: ["tools"], r: T.hashtool }, { id: "uuid", cats: ["tools"], r: T.uuidtool }, { id: "image", cats: ["tools"], r: T.imagetool },
+  { id: "quiz", cats: ["fun", "learn"], r: () => G.serverGame("quiz") }, { id: "riddle", cats: ["fun"], r: () => G.serverGame("riddle") }, { id: "mathsprint", cats: ["fun", "learn"], r: () => G.serverGame("math") },
+  { id: "memory", cats: ["fun"], r: G.memory }, { id: "tictactoe", cats: ["fun"], r: G.tictactoe }, { id: "slider", cats: ["fun"], r: G.slider },
+  { id: "dailytasks", cats: ["fun"], page: "/daily" }, { id: "leaderboard", cats: ["fun"], page: "/leaderboard" },
+  { id: "flashcards", cats: ["learn"], r: G.flashcards }, { id: "digits", cats: ["learn"], r: G.digits }, { id: "mathpractice", cats: ["learn"], r: G.mathPractice }, { id: "studyplan", cats: ["learn"], ai: true },
+  ...["story", "greeting", "script", "videoideas", "post", "titles", "hashtags", "contentplan"].map((id) => ({ id, cats: ["create"], ai: true })),
+  ...["todo", "shopping", "habit", "goal", "event"].map((id) => ({ id, cats: ["life"], r: () => V.itemsView(id) })),
+  { id: "resume", cats: ["work"], ai: true, special: "resume" }, { id: "cover", cats: ["work"], ai: true }, { id: "projectplan", cats: ["work"], ai: true }, { id: "interview", cats: ["work"], ai: true }, { id: "saved", cats: ["work"], r: V.savedDocs },
+  { id: "feed", cats: ["community"], page: "/community" },
+];
+const ICON = { assistant: "💬", write: "✍️", ideas: "💡", improve: "✨", recommend: "🎯", analyze: "🔎", study: "📚", work: "🗂️", calc: "🧮", percent: "％", loan: "🏦", bmi: "⚖️", dates: "📆", units: "📏", currency: "💱", qr: "▦", password: "🔑", textcheck: "🔤", proofread: "✅", json: "{ }", base64: "🔁", hash: "#️⃣", uuid: "🆔", image: "🖼️", quiz: "❓", riddle: "🧩", mathsprint: "➗", memory: "🃏", tictactoe: "⭕", slider: "🔢", dailytasks: "🗓️", leaderboard: "🏅", flashcards: "🗂️", digits: "🧠", mathpractice: "➕", studyplan: "🎓", story: "📖", greeting: "🎉", script: "🎬", videoideas: "📹", post: "📣", titles: "🏷️", hashtags: "＃", contentplan: "🗒️", todo: "☑️", shopping: "🛒", habit: "🔥", goal: "🎯", event: "⏰", resume: "📄", cover: "✉️", projectplan: "📊", interview: "🤝", saved: "💾", feed: "👥" };
+const meta = (id) => state.cfg.tools[id] || { min: "free", cost: 0 };
+const REQUIRES_LOGIN = (x) => x.ai || ["quiz", "riddle", "mathsprint", "todo", "shopping", "habit", "goal", "event", "saved", "feed", "dailytasks", "leaderboard"].includes(x.id);
+const toolHref = (x) => (x.page ? "#" + x.page : "#/t/" + x.id);
+const root = document.getElementById("root");
+
+function applyTheme(th) { document.documentElement.dataset.theme = th; ls.set("lhTheme", th); document.querySelector('meta[name="theme-color"]').content = th === "dark" ? "#0d0f1a" : "#f5f6fd"; }
+applyTheme(ls.get("lhTheme") || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark"));
+
+function toolCard(x) {
+  const m = x.ai ? meta(x.id) : null;
+  return h("a", { class: "card", href: toolHref(x) }, h("div", { class: "big", "aria-hidden": "true" }, ICON[x.id] || "•"), h("h3", {}, t("tool_" + x.id)), h("p", { class: "muted small" }, t("desc_" + x.id)),
+    m && m.min !== "free" ? h("span", { class: "badge " + m.min }, m.min.toUpperCase()) : x.ai ? h("span", { class: "badge" }, "AI") : null);
+}
+function partner() {
+  const a = state.cfg.affiliate; if (!a.length || tier() !== "free") return null;
+  return h("div", { class: "ad stack" }, h("span", { class: "muted small" }, t("ad_label")), a.map((x) => h("a", { href: x.url, target: "_blank", rel: "sponsored noopener noreferrer" }, x.title, x.desc ? " — " + x.desc : "")));
+}
+function search() {
+  const inp = h("input", { type: "search", placeholder: t("search_ph"), "aria-label": t("search"), autocomplete: "off" }), res = h("div", { class: "results hide" });
+  const hits = (q) => { q = q.trim().toLowerCase(); if (!q) return []; return [...CATS.map(([id]) => ({ cat: id, name: t("cat_" + id), href: "#/c/" + id, icon: CATS.find((c) => c[0] === id)[1] })), ...REG.map((x) => ({ name: t("tool_" + x.id), desc: t("desc_" + x.id), href: toolHref(x), icon: ICON[x.id] }))].filter((x) => (x.name + " " + (x.desc || "")).toLowerCase().includes(q)).slice(0, 8); };
+  const upd = () => { const r = hits(inp.value); res.replaceChildren(...(r.length ? r.map((x) => h("a", { href: x.href, onclick: () => { inp.value = ""; res.classList.add("hide"); } }, h("span", {}, x.icon), h("span", {}, x.name))) : [h("div", { class: "small muted", style: null }, t("no_results"))])); res.classList.toggle("hide", !inp.value.trim()); };
+  inp.addEventListener("input", upd); inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { const r = hits(inp.value)[0]; if (r) { location.hash = r.href; inp.value = ""; upd(); } } if (e.key === "Escape") { inp.value = ""; upd(); } });
+  return h("div", { class: "search" }, inp, res);
+}
+
+// ---- Pages ----
+function home() {
+  const feat = REG.filter((x) => ["assistant", "write", "qr", "calc", "quiz", "todo", "resume", "story"].includes(x.id));
+  return h("div", {}, h("div", { class: "hero" }, h("h1", {}, "LifeHub"), h("p", {}, t("slogan")), h("p", {}, t("hero_text")), h("div", { class: "row" }, state.me ? h("a", { class: "btn light", href: "#/t/assistant" }, t("ask_ai")) : h("a", { class: "btn light", href: "#/register" }, t("get_started")), h("a", { class: "btn ghost", href: "#/c/tools" }, t("free_tools")))),
+    h("h2", { class: "sec" }, t("categories")), h("div", { class: "grid" }, CATS.map(([id, ic]) => h("a", { class: "card", href: "#/c/" + id }, h("div", { class: "big" }, ic), h("h3", {}, t("cat_" + id)), h("p", { class: "muted small" }, t("catdesc_" + id))))),
+    h("h2", { class: "sec" }, t("popular")), h("div", { class: "grid" }, feat.map(toolCard)), partner() ? h("div", { class: "sec" }, partner()) : null);
+}
+function category(id) {
+  const c = CATS.find((x) => x[0] === id); if (!c) return notFound();
+  const items = REG.filter((x) => x.cats.includes(id));
+  return h("div", {}, h("h1", {}, c[1] + " " + t("cat_" + id)), h("p", { class: "muted" }, t("catdesc_" + id)), h("div", { class: "grid" }, items.map(toolCard)), partner() ? h("div", { class: "sec" }, partner()) : null);
+}
+function toolPage(id) {
+  const x = REG.find((y) => y.id === id); if (!x) return notFound();
+  if (x.page) { go(x.page); return h("div"); }
+  const m = x.ai ? meta(id) : null; let body;
+  if (x.special === "resume") body = V.resumeTool(m); else if (x.ai) body = V.aiTool(id, m); else body = x.r(); 
+  return h("div", { class: "stack" }, h("div", {}, h("a", { class: "muted small", href: "#/c/" + x.cats[0] }, "← " + t("cat_" + x.cats[0])), h("h1", {}, (ICON[id] || "") + " " + t("tool_" + id)), h("p", { class: "muted" }, t("desc_" + id))), body, partner());
+}
+const notFound = () => h("div", { class: "card" }, h("h2", {}, "404"), h("a", { href: "#/" }, t("home")));
+const wrapPage = (title, node) => h("div", { class: "stack" }, title ? h("h1", {}, title) : null, node);
+
+function page(parts) {
+  const [a, b] = parts;
+  switch (a) {
+    case undefined: case "": return home();
+    case "c": return category(b);
+    case "t": return toolPage(b);
+    case "login": return wrapPage(null, V.authForm("login"));
+    case "register": return wrapPage(null, V.authForm("register"));
+    case "forgot": return wrapPage(null, V.forgot());
+    case "reset": return wrapPage(null, V.resetForm(b || ""));
+    case "verify": return wrapPage(null, V.verify(b || ""));
+    case "account": return wrapPage(t("account"), V.account());
+    case "pricing": return wrapPage(t("pricing"), V.pricing());
+    case "enterprise": return wrapPage(null, V.enterprise());
+    case "community": return wrapPage(t("cat_community"), V.community(b));
+    case "u": return wrapPage(null, V.profile(b || ""));
+    case "leaderboard": return wrapPage(t("leaderboard"), V.leaderboard(b));
+    case "daily": return wrapPage(t("daily_tasks"), V.daily());
+    default: return notFound();
+  }
+}
+
+function shell(parts) {
+  const cur = parts[0] === "c" ? parts[1] : parts[0] === "t" ? (REG.find((x) => x.id === parts[1])?.cats[0]) : parts[0] || "home";
+  const link = (href, ic, label, key) => h("a", { href, class: cur === key ? "on" : "" }, h("span", { class: "ic", "aria-hidden": "true" }, ic), h("span", {}, label));
+  const side = h("aside", { class: "side" }, h("a", { class: "brand", href: "#/" }, h("span", { class: "logo" }, "L"), h("span", {}, h("b", {}, "LifeHub"), h("small", {}, "One platform. Endless possibilities."))),
+    h("nav", { class: "nav" }, link("#/", "🏠", t("home"), "home"), CATS.map(([id, ic]) => link("#/c/" + id, ic, t("cat_" + id), id)), link("#/pricing", "💎", t("pricing"), "pricing"), link("#/account", "👤", state.me ? t("account") : t("login"), "account")));
+  const themeBtn = h("button", { class: "icon-btn", type: "button", "aria-label": t("theme"), onclick: () => { applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark"); } }, "◐");
+  const langSel = h("select", { class: "icon-btn", "aria-label": t("language"), onchange: (e) => { setLang(e.target.value); render(); } }, LANGS.map((l) => h("option", { value: l, selected: l === state.lang }, l.toUpperCase())));
+  langSel.style.width = "auto";
+  const top = h("header", { class: "top" }, h("a", { class: "mbrand", href: "#/" }, h("span", { class: "logo" }, "L"), h("span", {}, "LifeHub")), search(), langSel, themeBtn, state.me ? h("a", { class: "icon-btn tl", href: "#/account" }, "👤 " + (state.me.user.username || state.me.effectiveTier.toUpperCase())) : h("a", { class: "btn tl", href: "#/login" }, t("login")));
+  const bottom = h("nav", { class: "bottom", "aria-label": "Primary" }, link("#/", "🏠", t("home"), "home"), link("#/c/ai", "🤖", "AI", "ai"), link("#/c/tools", "🧰", t("cat_tools"), "tools"), link("#/c/life", "📅", t("cat_life"), "life"), link("#/account", "👤", state.me ? t("account") : t("login"), "account"));
+  const footer = h("footer", { class: "footer" }, h("span", {}, "© LifeHub"), h("a", { href: "/impressum.html" }, t("impressum")), h("a", { href: "/privacy.html" }, t("privacy")), h("a", { href: "/terms.html" }, t("terms")), h("a", { href: "/cancellation.html" }, t("cancellation")), h("a", { href: "#/enterprise" }, t("enterprise")));
+  return h("div", { class: "layout" }, side, h("div", { class: "main" }, top, h("main", { class: "page" }, page(parts), footer)), bottom);
+}
+
+function render() {
+  document.documentElement.lang = state.lang;
+  const parts = location.hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent);
+  document.title = "LifeHub — " + t("slogan");
+  root.replaceChildren(shell(parts)); window.scrollTo(0, 0);
+}
+async function boot() {
+  try { state.cfg = await api("GET", "/api/config"); } catch { root.replaceChildren(h("div", { class: "page" }, h("div", { class: "notice bad" }, t("e_generic")))); return; }
+  try { await refreshMe(); } catch { state.me = null; }
+  if (state.me && state.me.user.lang !== state.lang && !new URLSearchParams(location.search).get("l") && !ls.get("lhLang")) setLang(state.me.user.lang);
+  window.addEventListener("hashchange", render); render();
+}
+boot();

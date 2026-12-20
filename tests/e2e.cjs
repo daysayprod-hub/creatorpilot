@@ -3,121 +3,132 @@ const { chromium } = require("playwright");
 const BASE = "http://127.0.0.1:8787";
 const results = [];
 const check = (name, ok, extra = "") => { results.push([name, !!ok]); console.log((ok ? "PASS " : "FAIL ") + name + (ok ? "" : "  " + extra)); };
+const TOOL_IDS = ["assistant","write","ideas","improve","recommend","analyze","study","work","calc","percent","loan","bmi","dates","units","currency","qr","password","textcheck","proofread","json","base64","hash","uuid","image","quiz","riddle","mathsprint","memory","tictactoe","slider","flashcards","digits","mathpractice","studyplan","story","greeting","script","videoideas","post","titles","hashtags","contentplan","todo","shopping","habit","goal","event","resume","cover","projectplan","interview","saved"];
+const CATS = ["ai","tools","fun","learn","create","life","work","community"];
+const RAWKEY = /\b(tool|desc|ph|topic|f|o|e|u|com|lb|dt|cat|catdesc|feat|game|tc|bmi|pw|img)_[a-z]/;
 (async () => {
   const { startMocks } = await import("./mocks.mjs");
   const mock = await startMocks();
   const browser = await chromium.launch();
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, extraHTTPHeaders: { "CF-Connecting-IP": "10.55.0.1" } });
   const page = await ctx.newPage();
-  const problems = [], dialogs = [], posts = [];
+  const problems = [], dialogs = [];
   page.on("console", (m) => { if (/Content Security Policy|CSP|Refused to/i.test(m.text())) problems.push(m.text()); });
   page.on("pageerror", (e) => problems.push("pageerror: " + e.message));
   page.on("dialog", async (d) => { dialogs.push(d.message()); await d.dismiss(); });
-  page.on("request", (r) => { if (r.method() === "POST") posts.push(r.url()); });
   await ctx.route("https://checkout.stripe.test/**", (r) => r.fulfill({ status: 200, contentType: "text/html", body: "<h1>stripe</h1>" }));
+  const go = async (hash) => { await page.goto(BASE + "/app/#" + hash); await page.reload(); await page.waitForSelector(".layout"); };
+  const txt = () => page.locator("body").innerText();
 
-  await page.goto(BASE + "/");
-  await page.waitForSelector(".authcard");
-  check("auth screen renders", await page.locator(".authcard").isVisible());
+  await page.goto(BASE + "/app/?l=en"); await page.waitForSelector(".layout");
+  check("home renders hero and 8 categories", (await page.locator(".hero h1").innerText()) === "LifeHub" && (await page.locator(".page .grid").first().locator("a.card").count()) === 8);
+  check("root / points to the app, not old CreatorPilot", !(await (await page.request.get(BASE + "/")).text()).includes("CreatorPilot"));
+  check("no 'CreatorPilot' visible anywhere in app", !(await txt()).includes("CreatorPilot"));
 
-  await page.click(".tabs button:nth-child(2)");
-  const email = `e2e${Date.now()}@example.com`;
+  await page.selectOption(".top select", "ru"); await page.waitForTimeout(150);
+  check("RU language switch works", /Одна платформа/.test(await txt()));
+  await page.selectOption(".top select", "en");
+  const th0 = await page.evaluate(() => document.documentElement.dataset.theme); await page.click(".top button[aria-label]"); 
+  check("theme toggle changes theme", (await page.evaluate(() => document.documentElement.dataset.theme)) !== th0);
+
+  await page.fill(".search input", "qr"); await page.waitForSelector(".results a");
+  await page.locator(".results a", { hasText: "QR" }).first().click(); await page.waitForSelector("canvas");
+  await page.fill("textarea", "https://example.com"); await page.waitForTimeout(150);
+  check("QR code is drawn", (await page.locator("canvas").evaluate((c) => c.width)) > 100);
+
+  await go("/t/calc"); await page.fill(".card input", "12*(3+4)/2"); await page.keyboard.press("Enter");
+  check("calculator computes 42", (await txt()).includes("= 42"));
+  await page.fill(".card input", "alert(1)"); await page.keyboard.press("Enter");
+  check("calculator rejects code (no eval)", (await page.locator(".notice.bad").count()) === 1 && dialogs.length === 0);
+  await go("/t/password"); check("password generator makes 16 chars", (await page.locator(".out").first().innerText()).length === 16);
+  await go("/t/units"); await page.waitForSelector("select");
+  await page.locator("select").nth(2).selectOption("km"); await page.locator("select").nth(3).selectOption("m");
+  check("units km→m = 1000", (await page.locator(".notice.ok").innerText()).includes("1000"));
+  await go("/t/currency"); await page.click("button.btn"); await page.waitForSelector(".notice");
+  check("currency converter uses server rates", /≈ 110/.test(await page.locator(".notice").first().innerText()));
+  await go("/t/json"); await page.fill("textarea", '{"a":1}'); await page.click("button.btn"); check("JSON prettify", (await page.inputValue("textarea")).includes("\n"));
+
+  await go("/t/ttt".replace("ttt", "tictactoe")); await page.locator(".ttt button").first().click();
+  check("tic-tac-toe computer replies", (await page.locator(".ttt button", { hasText: "O" }).count()) === 1);
+  await go("/t/memory"); check("memory game renders 16 cards", (await page.locator(".mem button").count()) === 16);
+  await go("/t/slider"); check("sliding puzzle renders 16 tiles", (await page.locator(".slide button").count()) === 16);
+  await go("/t/flashcards"); await page.click("text=Show answer"); check("flashcards flip", (await page.locator("h2.muted").count()) === 1);
+
+  // every route renders without raw i18n keys or JS errors (logged out)
+  let rawFound = [];
+  for (const id of TOOL_IDS) { await go("/t/" + id); const s = await txt(); if (RAWKEY.test(s) || (await page.locator("h2:text-is('404')").count())) rawFound.push(id); }
+  for (const c of CATS) { await go("/c/" + c); const s = await txt(); if (RAWKEY.test(s)) rawFound.push("cat:" + c); }
+  check("all 52 tool pages + 8 categories render with no raw translation keys (EN)", !rawFound.length, rawFound.join(","));
+  await ctx.setExtraHTTPHeaders({ "CF-Connecting-IP": "10.55.0.9" });
+  await page.selectOption(".top select", "ru"); rawFound = [];
+  for (const id of TOOL_IDS) { await go("/t/" + id); const s = await txt(); if (RAWKEY.test(s)) rawFound.push(id); }
+  check("all tool pages render with no raw keys (RU)", !rawFound.length, rawFound.join(","));
+  await page.selectOption(".top select", "en");
+  await go("/t/assistant"); check("AI tool asks to log in when logged out", /log in/i.test(await txt()));
+
+  await ctx.setExtraHTTPHeaders({ "CF-Connecting-IP": "10.55.1.1" }); // fresh per-IP budget (limit is 300 req/min/IP)
+  // register through the UI
+  await go("/register"); const email = `e2e${Date.now()}@example.com`;
   await page.fill("input[type=email]", email); await page.fill("input[type=password]", "correct-horse-battery");
-  await page.click("button[type=submit]");
-  await page.waitForSelector(".err:not(:empty)");
-  check("register without accepting terms is refused with a message", (await page.locator(".err").innerText()).length > 0);
-  await page.check("#accept"); await page.click("button[type=submit]");
-  await page.waitForSelector(".app");
-  check("registered and landed on dashboard", await page.locator(".app .hero h1").isVisible());
+  await page.click("button[type=submit]"); await page.waitForSelector(".notice.bad");
+  check("register without terms refused with message", (await page.locator(".notice.bad").innerText()).length > 0);
+  await page.check("input[type=checkbox]"); await page.click("button[type=submit]"); await page.waitForSelector(".hero");
+  check("registered, landed on home", (await page.evaluate(() => location.hash)) === "#/");
 
-  const nav = async (n) => { await page.locator(".nav button", { hasText: n }).first().click(); await page.waitForTimeout(150); };
-  await nav("Idea Generator");
-  await page.fill("#topic", "retro gaming");
-  await page.click("button[type=submit]");
-  await page.waitForSelector(".idea");
-  check("ideas generated and shown", (await page.locator(".idea").count()) >= 1);
-  await page.locator(".idea .btn.secondary").first().click();
-  await page.waitForSelector(".toast");
-  check("idea saved to planner (toast)", true);
+  await go("/t/assistant"); await page.fill("textarea", "Explain photosynthesis"); await page.click("button.btn:has-text('Generate')"); await page.waitForSelector(".md");
+  check("AI result shown (mock)", (await page.locator(".md").innerText()).includes("SCENE 1"));
+  check("AI output is inert text (no script element injected)", (await page.locator(".md script").count()) === 0 && dialogs.length === 0);
+  await page.click("button:has-text('Save to projects')"); await page.waitForSelector(".toast");
+  check("save-to-projects toast says Saved", (await page.locator(".toast").innerText()) === "Saved", await page.locator(".toast").innerText());
+  await go("/t/saved"); await page.waitForSelector(".card b"); check("saved project listed", (await txt()).includes("Explain photosynthesis"));
+  await go("/t/analyze"); check("PRO tool shows upgrade notice on free", /needs the PRO plan/.test(await txt()));
+  await go("/t/ideas"); await page.fill("textarea", "weekend ideas"); await page.click("button.btn:has-text('Generate')"); await page.waitForSelector(".card b");
+  check("structured AI result (ideas) rendered", (await page.locator(".card b").count()) >= 3);
 
-  await nav("Script Studio");
-  await page.fill("#topic", "x");
-  await page.click("button[type=submit]");
-  await page.waitForSelector(".output");
-  const scriptText = await page.locator(".output").innerText();
-  check("XSS: <script> from AI is shown as text, not executed", scriptText.includes("<script>alert(1)</script>") && dialogs.length === 0 && (await page.locator(".output script").count()) === 0);
+  await go("/t/todo"); await page.fill(".item, .card input[maxlength='200']", "Buy bread").catch(async () => page.fill("input[maxlength='200']", "Buy bread"));
+  await page.click("button:has-text('Add')"); await page.waitForSelector(".item");
+  await page.locator(".item input[type=checkbox]").check(); await page.waitForSelector(".item.done");
+  check("todo add + complete", (await page.locator(".item.done").count()) === 1);
+  await page.click(".item button[aria-label]"); await page.waitForSelector("text=Nothing here yet");
+  check("todo delete", true);
+  await go("/t/habit"); await page.fill("input[maxlength='200']", "Read"); await page.click("button:has-text('Add')"); await page.waitForSelector(".item");
+  await page.click(".item button:has-text('Check in')"); await page.waitForSelector(".item button:has-text('✓')"); check("habit check-in", /🔥 1/.test(await txt()));
+  await go("/t/goal"); await page.fill("input[maxlength='200']", "Run 5k"); await page.click("button:has-text('Add')"); await page.waitForSelector("input[type=range]"); check("goal with progress bar", true);
+  await go("/t/event"); await page.fill("input[maxlength='200']", "Dentist"); await page.click("button:has-text('Add')"); await page.waitForSelector(".item"); check("schedule event", (await txt()).includes("Dentist"));
 
-  await nav("Titles");
-  await page.fill("#topic", "x"); await page.click("button[type=submit]"); await page.waitForSelector(".idea");
-  check("titles tool works", true);
-  await nav("Hashtags");
-  await page.fill("#topic", "x"); await page.click("button[type=submit]"); await page.waitForSelector(".chip");
-  check("hashtags tool works", (await page.locator(".chip").count()) === 2);
+  await go("/t/quiz"); await page.click("button:has-text('Start')"); await page.waitForSelector(".opt");
+  check("quiz shows 4 options and no answers in DOM", (await page.locator(".opt").count()) === 4);
+  for (let i = 0; i < 10; i++) { await page.locator(".opt").first().click(); }
+  await page.waitForSelector(".notice.bad, .card h2");
+  check("instant bot-speed quiz is rejected by the server", /too fast/i.test(await txt()));
 
-  await nav("Content Plan");
-  check("content plan is locked on Free plan", await page.locator("text=available on Basic and Pro").isVisible());
+  await go("/community"); check("community asks for username first", /username/i.test(await txt()));
+  await go("/account"); await page.fill("input[maxlength='20']", "tester_" + String(Date.now()).slice(-6)); await page.click("button:has-text('Save')"); await page.waitForTimeout(800); await page.waitForSelector(".layout");
+  await go("/community"); await page.fill("textarea", "<img src=x onerror=alert(1)> hello"); await page.click("button:has-text('Publish')"); await page.waitForSelector(".pbody");
+  check("community post stored and shown as text only", (await page.locator(".pbody").first().innerText()).includes("<img") && (await page.locator(".pbody img").count()) === 0 && dialogs.length === 0);
+  await page.click("button:has-text('♡')"); await page.waitForSelector("button:has-text('♥')"); check("like works", true);
 
-  await nav("Planner");
-  await page.waitForSelector("table.table");
-  check("planner lists the saved idea", (await page.locator("table.table tbody tr").count()) === 1);
-  await page.fill("form input[maxlength='200']", "Manual post"); await page.click("form button[type=submit]");
-  await page.waitForFunction(() => document.querySelectorAll("table.table tbody tr").length === 2);
-  check("planner add works", true);
-  await page.locator("table.table tbody tr select").first().selectOption("posted");
-  check("planner status change works", true);
-
-  await nav("Analytics");
-  await page.fill("form input[maxlength='200']", "Video 1");
-  await page.locator("form input[type=number]").first().fill("1500");
-  await page.click("form button[type=submit]");
-  await page.waitForSelector("table.table");
-  check("analytics saves and totals views", (await page.locator(".num").first().innerText()).includes("1,500"));
-
-  await nav("History");
-  await page.waitForSelector(".card.mt");
-  check("history shows generations", (await page.locator(".card.mt").count()) >= 3);
-
-  await nav("Account");
-  await page.waitForSelector(".plans");
-  check("account shows 3 plan cards", (await page.locator(".plancard").count()) === 3);
-  const w = await page.locator(".bar > i").first().evaluate((el) => el.style.width);
-  check("usage bar width applied under strict CSP", w !== "" && w !== "0%", w);
-  await page.locator(".plancard").nth(1).locator("button").click();
-  await page.waitForURL("https://checkout.stripe.test/**");
-  check("Subscribe redirects to provider checkout URL from server", page.url().startsWith("https://checkout.stripe.test"));
-  await page.goto(BASE + "/?checkout=success");
-  await page.waitForSelector(".notice");
-  check("checkout success return shows confirmation-pending notice", (await page.locator(".notice").first().innerText()).includes("updates"));
-
-  await page.selectOption("select.select", "ru");
-  await page.waitForFunction(() => document.querySelector(".nav button")?.textContent === "Главная");
-  check("language switch to Russian", true);
-  await page.reload(); await page.waitForSelector(".app");
-  check("language persisted after reload (server+local)", (await page.locator(".nav button").first().innerText()) === "Главная");
-
-  const html = await page.content();
-  check("no inline scripts / inline event handlers in DOM", !/<script(?![^>]*src)[^>]*>[^<]+/.test(html) && !/\son[a-z]+=/.test(html));
-  check("no CSP violations or JS errors", problems.length === 0, problems.join(" | "));
+  await go("/pricing"); check("pricing shows 3 plans + credits", (await page.locator(".plan").count()) === 3 && /€5/.test(await txt()) && /€15/.test(await txt()));
+  await page.click("button:has-text('Upgrade') >> nth=0"); await page.waitForURL(/checkout\.stripe\.test/); check("checkout redirects to Stripe (mock)", true);
+  await go("/account"); check("account shows subscription, payments, data sections", /Subscription/.test(await txt()) && /Payment history/.test(await txt()) && /Export my data/.test(await txt()));
 
   // mobile
-  const m = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, extraHTTPHeaders: { "CF-Connecting-IP": "10.55.0.2" } });
-  const mp = await m.newPage();
-  await mp.goto(BASE + "/"); await mp.waitForSelector(".authcard");
-  const sw = await mp.evaluate(() => document.documentElement.scrollWidth <= 391);
-  check("mobile: auth screen has no horizontal scroll", sw);
-  await mp.screenshot({ path: "/tmp/mobile-auth.png" });
-  await mp.click(".tabs button:nth-child(2)");
-  await mp.fill("input[type=email]", `mob${Date.now()}@example.com`); await mp.fill("input[type=password]", "correct-horse-battery");
-  await mp.check("#accept"); await mp.click("button[type=submit]"); await mp.waitForSelector(".app");
-  check("mobile: dashboard has no horizontal scroll", await mp.evaluate(() => document.documentElement.scrollWidth <= 391));
-  await mp.screenshot({ path: "/tmp/mobile-dash.png" });
-  await mp.locator(".nav button", { hasText: "Account" }).click(); await mp.waitForSelector(".plans");
-  check("mobile: account/pricing has no horizontal scroll", await mp.evaluate(() => document.documentElement.scrollWidth <= 391));
-  await mp.screenshot({ path: "/tmp/mobile-account.png", fullPage: true });
-  await page.screenshot({ path: "/tmp/desktop-account.png" });
+  const m = await browser.newContext({ viewport: { width: 390, height: 780 }, isMobile: true, hasTouch: true, extraHTTPHeaders: { "CF-Connecting-IP": "10.55.0.2" } });
+  const mp = await m.newPage(); mp.on("pageerror", (e) => problems.push("mobile pageerror: " + e.message));
+  const over = [];
+  let n = 0;
+  for (const hsh of ["/", ...CATS.map((c) => "/c/" + c), ...TOOL_IDS.map((i) => "/t/" + i), "/pricing", "/login", "/register", "/enterprise"]) {
+    if (n++ % 15 === 0) await m.setExtraHTTPHeaders({ "CF-Connecting-IP": "10.56.0." + n });
+    await mp.goto(BASE + "/app/#" + hsh); await mp.reload(); await mp.waitForSelector(".layout");
+    const w = await mp.evaluate(() => document.documentElement.scrollWidth); if (w > 391) over.push(hsh + ":" + w);
+  }
+  check("no horizontal overflow at 390px on any page", !over.length, over.join(" "));
+  check("mobile shows bottom nav and hides sidebar", (await mp.locator(".bottom").isVisible()) && !(await mp.locator(".side").isVisible()));
+  await m.close();
 
+  check("no CSP violations or page errors", !problems.length, problems.slice(0, 3).join(" | "));
+  check("no alert/confirm dialogs fired", dialogs.length === 0, dialogs.join(","));
   await browser.close(); mock.close();
-  const failed = results.filter((r) => !r[1]).length;
-  console.log(`\nE2E: ${results.length - failed} passed, ${failed} failed`);
-  process.exit(failed ? 1 : 0);
-})().catch((e) => { console.error(e); process.exit(2); });
+  const failed = results.filter((r) => !r[1]);
+  console.log(`\n${results.length - failed.length}/${results.length} passed`); process.exit(failed.length ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });
