@@ -1,0 +1,7 @@
+@import url("/legal.css");
+.site{max-width:980px;margin:0 auto;padding:18px 16px 60px}.top{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:18px}
+.brand{display:flex;gap:10px;align-items:center;text-decoration:none;color:var(--text);font-weight:800}.logo{width:34px;height:34px;border-radius:10px;background:linear-gradient(135deg,#8b6cff,#3b82f6);display:grid;place-items:center;color:#fff}
+.btn{display:inline-block;background:linear-gradient(135deg,#8b6cff,#3b82f6);color:#fff;padding:10px 18px;border-radius:12px;text-decoration:none;font-weight:700}
+.hero{border-radius:22px;padding:28px 22px;background:linear-gradient(135deg,#8b6cff,#3b82f6);color:#fff;margin-bottom:24px}.hero h1{margin:0 0 .3em;font-size:1.9rem}.hero p{margin:.3em 0 1em;max-width:620px}.hero .btn{background:#fff;color:#2a2f52}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}.card{display:block;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;text-decoration:none;color:var(--text)}.card h3{margin:0 0 .3em;font-size:1rem}.card p{margin:0;color:var(--muted);font-size:.9rem}
+.langsw a{margin-left:10px}.crumbs{color:var(--muted);font-size:.88rem;margin-bottom:10px}.crumbs a{color:var(--muted)}h2{margin-top:1.6em}
