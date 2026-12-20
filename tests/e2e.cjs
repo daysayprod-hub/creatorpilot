@@ -124,6 +124,12 @@ const RAWKEY = /\b(tool|desc|ph|topic|f|o|e|u|com|lb|dt|cat|catdesc|feat|game|tc
   }
   check("no horizontal overflow at 390px on any page", !over.length, over.join(" "));
   check("mobile shows bottom nav and hides sidebar", (await mp.locator(".bottom").isVisible()) && !(await mp.locator(".side").isVisible()));
+  await mp.goto(BASE + "/app/#/"); await mp.waitForSelector(".bottom");
+  await mp.click(".bottom button"); await mp.waitForSelector(".drawer .panel");
+  check("mobile menu drawer opens with nav and closes", (await mp.locator(".drawer .nav a").count()) >= 10 && (await mp.locator(".drawer .shade").click({ position: { x: 5, y: 300 } }), (await mp.locator(".drawer").count()) === 0));
+  await page.evaluate(() => { location.hash = "#/dashboard"; }); await page.waitForSelector(".kpis");
+  check("dashboard shows credits and plan tiles (logged in)", (await page.locator(".kpi").count()) >= 6 && /^\d+$/.test((await page.locator(".kpi.main b").innerText()).trim()), await page.locator(".kpis").innerText());
+  check("top bar shows plan and credits", (await page.locator(".top .stat b").count()) === 2);
   await m.close();
 
   const get = (u) => page.request.get(BASE + u, { headers: { "CF-Connecting-IP": "10.57.0.1" } });

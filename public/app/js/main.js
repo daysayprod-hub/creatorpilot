@@ -80,6 +80,7 @@ function page(parts) {
     case "forgot": return wrapPage(null, V.forgot());
     case "reset": return wrapPage(null, V.resetForm(b || ""));
     case "verify": return wrapPage(null, V.verify(b || ""));
+    case "dashboard": return wrapPage(null, dashboard());
     case "account": return wrapPage(t("account"), V.account());
     case "pricing": return wrapPage(t("pricing"), V.pricing());
     case "enterprise": return wrapPage(null, V.enterprise());
@@ -91,16 +92,46 @@ function page(parts) {
   }
 }
 
+function dashboard() {
+  if (!state.me) return h("div", { class: "card stack" }, h("p", {}, t("dash_login")), h("a", { class: "btn", href: "#/login" }, t("login")));
+  const me = state.me, u = me.usage, L = me.limits, left = Math.max(0, L.credits - u.credits_used) + u.bonus_credits;
+  const kpi = (label, val, main) => h("div", { class: "kpi" + (main ? " main" : "") }, h("span", {}, label), h("b", {}, String(val)));
+  const bar = h("div", { class: "bar" }, h("i")); bar.firstChild.style.width = Math.min(100, Math.round(u.credits_used / L.credits * 100)) + "%";
+  const feat = REG.filter((x) => ["assistant", "write", "calc", "quiz", "todo", "resume"].includes(x.id));
+  return h("div", { class: "stack" }, h("h1", {}, t("dashboard")), h("div", { class: "kpis" }, kpi(t("dash_credits_left"), left, true), kpi(t("dash_plan"), me.effectiveTier.toUpperCase()), kpi(t("dash_used"), u.credits_used + " / " + L.credits), kpi(t("dash_bonus"), u.bonus_credits), kpi(t("dash_points"), me.user.points || 0), kpi(t("dash_limit_input"), L.maxInput), kpi(t("dash_limit_docs"), L.maxDocs)),
+    h("div", { class: "card stack" }, h("h3", {}, t("dash_usage")), bar), h("h2", { class: "sec" }, t("dash_quick")), h("div", { class: "grid" }, feat.map(toolCard)));
+}
+function drawer() {
+  const close = () => { const d = document.querySelector("[data-d]"); if (d) d.remove(); };
+  const lnk = (href, ic, label) => h("a", { href, onclick: close }, h("span", { class: "ic", "aria-hidden": "true" }, ic), h("span", {}, label));
+  const themeBtn = h("button", { class: "icon-btn", type: "button", "aria-label": t("theme"), onclick: () => applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark") }, "◐");
+  const langSel = h("select", { class: "icon-btn", "aria-label": t("language"), onchange: (e) => { setLang(e.target.value); close(); render(); } }, LANGS.map((l) => h("option", { value: l, selected: l === state.lang }, l.toUpperCase())));
+  langSel.style.width = "auto";
+  const who = state.me ? h("div", { class: "who" }, h("span", { class: "av" }, "👤"), h("div", {}, h("b", {}, state.me.user.username || state.me.user.email), h("div", { class: "muted small" }, state.me.effectiveTier.toUpperCase()))) : h("div", { class: "who" }, h("span", { class: "av" }, "👤"), h("a", { class: "btn sm", href: "#/login", onclick: close }, t("login")));
+  const panel = h("div", { class: "panel", role: "dialog", "aria-modal": "true", "aria-label": t("menu") }, who,
+    h("nav", { class: "nav" }, lnk("#/", "🏠", t("home")), lnk("#/dashboard", "▦", t("dashboard")), CATS.map(([id, ic]) => lnk("#/c/" + id, ic, t("cat_" + id))), lnk("#/pricing", "💎", t("pricing")), lnk("#/account", "👤", state.me ? t("account") : t("login"))),
+    h("div", { class: "links" }, h("a", { href: "/impressum.html" }, t("impressum")), h("a", { href: "/privacy.html" }, t("privacy")), h("a", { href: "/terms.html" }, t("terms")), h("a", { href: "#/enterprise", onclick: close }, t("enterprise"))),
+    h("div", { class: "foot" }, themeBtn, langSel, h("button", { class: "icon-btn", type: "button", onclick: close, "aria-label": t("close") }, "✕")));
+  const el = h("div", { class: "drawer", "data-d": "1" }, panel, h("div", { class: "shade", onclick: close }));
+  el.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
+  document.body.append(el);
+}
+function statBar() {
+  if (!state.me) return h("div", { class: "stat" });
+  const u = state.me.usage, left = Math.max(0, state.me.limits.credits - u.credits_used) + u.bonus_credits;
+  return h("div", { class: "stat" }, h("div", {}, h("small", {}, t("dash_plan")), h("b", {}, state.me.effectiveTier.toUpperCase())), h("div", {}, h("small", {}, t("credits")), h("b", {}, String(left))));
+}
 function shell(parts) {
   const cur = parts[0] === "c" ? parts[1] : parts[0] === "t" ? (REG.find((x) => x.id === parts[1])?.cats[0]) : parts[0] || "home";
   const link = (href, ic, label, key) => h("a", { href, class: cur === key ? "on" : "" }, h("span", { class: "ic", "aria-hidden": "true" }, ic), h("span", {}, label));
   const side = h("aside", { class: "side" }, h("a", { class: "brand", href: "#/" }, h("span", { class: "logo" }, "L"), h("span", {}, h("b", {}, "LifeHub"), h("small", {}, "One platform. Endless possibilities."))),
-    h("nav", { class: "nav" }, link("#/", "🏠", t("home"), "home"), CATS.map(([id, ic]) => link("#/c/" + id, ic, t("cat_" + id), id)), link("#/pricing", "💎", t("pricing"), "pricing"), link("#/account", "👤", state.me ? t("account") : t("login"), "account")));
+    h("nav", { class: "nav" }, link("#/", "🏠", t("home"), "home"), link("#/dashboard", "▦", t("dashboard"), "dashboard"), CATS.map(([id, ic]) => link("#/c/" + id, ic, t("cat_" + id), id)), link("#/pricing", "💎", t("pricing"), "pricing"), link("#/account", "👤", state.me ? t("account") : t("login"), "account")));
   const themeBtn = h("button", { class: "icon-btn", type: "button", "aria-label": t("theme"), onclick: () => { applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark"); } }, "◐");
   const langSel = h("select", { class: "icon-btn", "aria-label": t("language"), onchange: (e) => { setLang(e.target.value); render(); } }, LANGS.map((l) => h("option", { value: l, selected: l === state.lang }, l.toUpperCase())));
   langSel.style.width = "auto";
-  const top = h("header", { class: "top" }, h("a", { class: "mbrand", href: "#/" }, h("span", { class: "logo" }, "L"), h("span", {}, "LifeHub")), search(), langSel, themeBtn, state.me ? h("a", { class: "icon-btn tl", href: "#/account" }, "👤 " + (state.me.user.username || state.me.effectiveTier.toUpperCase())) : h("a", { class: "btn tl", href: "#/login" }, t("login")));
-  const bottom = h("nav", { class: "bottom", "aria-label": "Primary" }, link("#/", "🏠", t("home"), "home"), link("#/c/ai", "🤖", "AI", "ai"), link("#/c/tools", "🧰", t("cat_tools"), "tools"), link("#/c/life", "📅", t("cat_life"), "life"), link("#/account", "👤", state.me ? t("account") : t("login"), "account"));
+  const top = h("header", { class: "top" }, h("a", { class: "mbrand", href: "#/" }, h("span", { class: "logo" }, "L"), h("span", {}, "LifeHub")), search(), statBar(), langSel, themeBtn, state.me ? h("a", { class: "icon-btn tl", href: "#/account" }, "👤 " + (state.me.user.username || state.me.effectiveTier.toUpperCase())) : h("a", { class: "btn tl", href: "#/login" }, t("login")));
+  const menuBtn = h("button", { type: "button", onclick: drawer }, h("span", { class: "ic", "aria-hidden": "true" }, "☰"), h("span", {}, t("menu")));
+  const bottom = h("nav", { class: "bottom", "aria-label": "Primary" }, menuBtn, link("#/dashboard", "▦", t("dashboard"), "dashboard"), link("#/c/ai", "🤖", "AI", "ai"), link("#/c/tools", "🧰", t("cat_tools"), "tools"), link("#/account", "👤", state.me ? t("account") : t("login"), "account"));
   const footer = h("footer", { class: "footer" }, h("span", {}, "© LifeHub"), h("a", { href: "/impressum.html" }, t("impressum")), h("a", { href: "/privacy.html" }, t("privacy")), h("a", { href: "/terms.html" }, t("terms")), h("a", { href: "/cancellation.html" }, t("cancellation")), h("a", { href: "#/enterprise" }, t("enterprise")));
   return h("div", { class: "layout" }, side, h("div", { class: "main" }, top, h("main", { class: "page" }, page(parts), footer)), bottom);
 }

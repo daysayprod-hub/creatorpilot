@@ -78,3 +78,16 @@ a.card:hover{transform:none;border-color:var(--p)}
 .opt.sel{background:rgba(26,123,255,.12)}.plan.cur{box-shadow:0 0 0 2px rgba(26,123,255,.35)}
 input,textarea,select{border-radius:14px}
 @media(max-width:860px){.bottom{border-top:1px solid var(--line);background:var(--bg)}.bottom a{font-weight:600}.bottom a.on{color:#1a7bff}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.stat{display:flex;gap:18px;align-items:center;margin-left:auto}.stat div{line-height:1.2;text-align:right;padding-left:14px;border-left:1px solid var(--line)}.stat div:first-child{border:0}
+.stat small{display:block;color:var(--muted);font-size:.8rem}.stat b{font-size:1rem}
+.kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}@media(min-width:861px){.kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.kpi{border:1px solid var(--line);border-radius:var(--r);padding:16px;display:grid;gap:14px;align-content:space-between;min-height:104px}.kpi span{color:var(--muted)}.kpi b{font-size:1.7rem}
+.kpi.main{background:#1a7bff;border-color:#1a7bff;color:#fff;grid-column:1/-1}.kpi.main span{color:#e3efff}
+.drawer{position:fixed;inset:0;z-index:60;display:flex}.drawer .shade{flex:1;background:rgba(0,0,0,.5);order:2}
+.drawer .panel{width:min(320px,86vw);background:var(--card2);display:flex;flex-direction:column;overflow:auto;order:1}
+.drawer .who{display:flex;gap:12px;align-items:center;padding:16px;border-bottom:1px solid var(--line)}.drawer .av{width:44px;height:44px;border-radius:50%;background:var(--line);display:grid;place-items:center;font-size:1.2rem}
+.drawer .nav{padding:12px;flex:1}.drawer .nav a{color:var(--text)}.drawer .links{display:grid;gap:2px;padding:8px 12px;border-top:1px solid var(--line)}.drawer .links a{padding:8px 12px;color:var(--muted);text-decoration:none}
+.drawer .foot{display:flex;gap:8px;padding:12px;border-top:1px solid var(--line)}
+.bottom button{all:unset;display:grid;justify-items:center;gap:1px;color:var(--muted);font-size:.68rem;font-weight:600;padding:4px 2px;cursor:pointer}.bottom button .ic{font-size:1.25rem}
+@media(max-width:860px){.stat small{font-size:.7rem}.stat b{font-size:.9rem}.top .stat{gap:10px}.search{display:none}.top .tl{display:none}}
