@@ -126,12 +126,15 @@ function shell(parts) {
   const link = (href, ic, label, key) => h("a", { href, class: cur === key ? "on" : "" }, h("span", { class: "ic", "aria-hidden": "true" }, ic), h("span", {}, label));
   const side = h("aside", { class: "side" }, h("a", { class: "brand", href: "#/" }, h("span", { class: "logo" }, "L"), h("span", {}, h("b", {}, "LifeHub"), h("small", {}, "One platform. Endless possibilities."))),
     h("nav", { class: "nav" }, link("#/", "🏠", t("home"), "home"), link("#/dashboard", "▦", t("dashboard"), "dashboard"), CATS.map(([id, ic]) => link("#/c/" + id, ic, t("cat_" + id), id)), link("#/pricing", "💎", t("pricing"), "pricing"), link("#/account", "👤", state.me ? t("account") : t("login"), "account")));
-  const themeBtn = h("button", { class: "icon-btn", type: "button", "aria-label": t("theme"), onclick: () => { applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark"); } }, "◐");
+  const themeBtn = h("button", { class: "icon-btn", type: "button", "aria-label": t("theme"), onclick: () => { applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark"); } }, "🌓");
   const langSel = h("select", { class: "icon-btn", "aria-label": t("language"), onchange: (e) => { setLang(e.target.value); render(); } }, LANGS.map((l) => h("option", { value: l, selected: l === state.lang }, l.toUpperCase())));
-  langSel.style.width = "auto";
-  const top = h("header", { class: "top" }, h("a", { class: "mbrand", href: "#/" }, h("span", { class: "logo" }, "L"), h("span", {}, "LifeHub")), search(), statBar(), langSel, themeBtn, state.me ? h("a", { class: "icon-btn tl", href: "#/account" }, "👤 " + (state.me.user.username || state.me.effectiveTier.toUpperCase())) : h("a", { class: "btn tl", href: "#/login" }, t("login")));
+  langSel.style.width = "auto"; langSel.classList.add("dsk"); themeBtn.setAttribute("title", t("theme"));
+  const sbox = search();
+  const sbtn = h("button", { class: "icon-btn mob", type: "button", "aria-label": t("search_btn"), onclick: () => { sbox.classList.toggle("open"); const i = sbox.querySelector("input"); if (sbox.classList.contains("open")) i.focus(); } }, "🔍");
+  const prof = h("a", { class: "icon-btn mob", href: state.me ? "#/account" : "#/login", "aria-label": state.me ? t("account") : t("login") }, "👤");
+  const top = h("header", { class: "top" }, h("a", { class: "mbrand", href: "#/" }, h("span", { class: "logo" }, "L"), h("span", {}, "LifeHub")), sbox, statBar(), sbtn, langSel, themeBtn, state.me ? h("a", { class: "icon-btn tl", href: "#/account" }, "👤 " + (state.me.user.username || state.me.effectiveTier.toUpperCase())) : h("a", { class: "btn tl", href: "#/login" }, t("login")));
   const menuBtn = h("button", { type: "button", onclick: drawer }, h("span", { class: "ic", "aria-hidden": "true" }, "☰"), h("span", {}, t("menu")));
-  const bottom = h("nav", { class: "bottom", "aria-label": "Primary" }, menuBtn, link("#/dashboard", "▦", t("dashboard"), "dashboard"), link("#/c/ai", "🤖", "AI", "ai"), link("#/c/tools", "🧰", t("cat_tools"), "tools"), link("#/account", "👤", state.me ? t("account") : t("login"), "account"));
+  const bottom = h("nav", { class: "bottom", "aria-label": "Primary" }, menuBtn, link("#/dashboard", "▦", t("dashboard"), "dashboard"), link("#/c/ai", "🤖", t("nav_ai"), "ai"), link("#/c/tools", "🧰", t("nav_tools"), "tools"), link("#/account", "👤", state.me ? t("nav_account") : t("nav_login"), "account"));
   const footer = h("footer", { class: "footer" }, h("span", {}, "© LifeHub"), h("a", { href: "/impressum.html" }, t("impressum")), h("a", { href: "/privacy.html" }, t("privacy")), h("a", { href: "/terms.html" }, t("terms")), h("a", { href: "/cancellation.html" }, t("cancellation")), h("a", { href: "#/enterprise" }, t("enterprise")));
   return h("div", { class: "layout" }, side, h("div", { class: "main" }, top, h("main", { class: "page" }, page(parts), footer)), bottom);
 }

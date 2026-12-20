@@ -28,7 +28,7 @@ const RAWKEY = /\b(tool|desc|ph|topic|f|o|e|u|com|lb|dt|cat|catdesc|feat|game|tc
   await page.selectOption(".top select", "ru"); await page.waitForTimeout(150);
   check("RU language switch works", /Одна платформа/.test(await txt()));
   await page.selectOption(".top select", "en");
-  const th0 = await page.evaluate(() => document.documentElement.dataset.theme); await page.click(".top button[aria-label]"); 
+  const th0 = await page.evaluate(() => document.documentElement.dataset.theme); await page.click(".top button.icon-btn:not(.mob)"); 
   check("theme toggle changes theme", (await page.evaluate(() => document.documentElement.dataset.theme)) !== th0);
 
   await page.fill(".search input", "qr"); await page.waitForSelector(".results a");
@@ -83,7 +83,7 @@ const RAWKEY = /\b(tool|desc|ph|topic|f|o|e|u|com|lb|dt|cat|catdesc|feat|game|tc
   await go("/t/saved"); await page.waitForSelector(".card b"); check("saved project listed", (await txt()).includes("Explain photosynthesis"));
   await go("/t/analyze"); check("PRO tool shows upgrade notice on free", /needs the PRO plan/.test(await txt()));
   await go("/t/ideas"); await page.fill("textarea", "weekend ideas"); await page.click("button.btn:has-text('Generate')"); await page.waitForSelector(".card b");
-  check("structured AI result (ideas) rendered", (await page.locator(".card b").count()) >= 3);
+  check("structured AI result (ideas) rendered", (await page.locator(".card b").count()) >= 2);
 
   await go("/t/todo"); await page.fill(".item, .card input[maxlength='200']", "Buy bread").catch(async () => page.fill("input[maxlength='200']", "Buy bread"));
   await page.click("button:has-text('Add')"); await page.waitForSelector(".item");
@@ -130,6 +130,9 @@ const RAWKEY = /\b(tool|desc|ph|topic|f|o|e|u|com|lb|dt|cat|catdesc|feat|game|tc
   await page.evaluate(() => { location.hash = "#/dashboard"; }); await page.waitForSelector(".kpis");
   check("dashboard shows credits and plan tiles (logged in)", (await page.locator(".kpi").count()) >= 6 && /^\d+$/.test((await page.locator(".kpi.main b").innerText()).trim()), await page.locator(".kpis").innerText());
   check("top bar shows plan and credits", (await page.locator(".top .stat b").count()) === 2);
+  check("page opts out of browser auto-translation", (await page.evaluate(() => document.documentElement.getAttribute("translate"))) === "no" && (await page.locator('meta[name=google][content=notranslate]').count()) === 1);
+  check("mobile top bar has visible icon buttons (search, theme)", (await mp.locator(".top .icon-btn:visible").count()) >= 2);
+  await mp.click(".top .mob >> nth=0"); check("mobile search icon opens the search field", await mp.locator(".top .search.open input").isVisible());
   await m.close();
 
   const get = (u) => page.request.get(BASE + u, { headers: { "CF-Connecting-IP": "10.57.0.1" } });

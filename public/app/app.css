@@ -94,3 +94,13 @@ input,textarea,select{border-radius:14px}
 @media(max-width:860px){.grid .card{padding:14px 12px}.grid .card h3{font-size:.92rem;hyphens:auto;-webkit-hyphens:auto}.card h2,.card h3{overflow-wrap:break-word}.bottom a span:last-child,.bottom button span:last-child{white-space:nowrap}}
 @media(max-width:340px){.grid .card h3{font-size:.85rem}.bottom a,.bottom button{font-size:.62rem}}
 a.btn{text-decoration:none}
+
+.mob{display:none}
+.kpi{min-width:0}.kpi b{overflow-wrap:anywhere}
+@media(max-width:860px){
+ .top{flex-wrap:wrap;gap:8px;padding:8px 12px}.top .dsk{display:none}.top .mob{display:inline-grid;place-items:center}
+ .top .icon-btn{min-width:40px;height:40px;padding:0;font-size:1.1rem;text-align:center}
+ .top .stat{margin-left:auto}.top .search{display:none;order:10;flex-basis:100%}.top .search.open{display:block}
+ .bottom{grid-template-columns:repeat(5,minmax(0,1fr))}.bottom a span:last-child,.bottom button span:last-child{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+ .kpi b{font-size:1.35rem}}
+@media(max-width:860px){.bottom a,.bottom button{font-size:.62rem;padding:4px 0}.bottom a span:last-child,.bottom button span:last-child{text-overflow:clip}}
