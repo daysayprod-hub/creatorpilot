@@ -47,6 +47,19 @@ function search() {
   return h("div", { class: "search" }, inp, res);
 }
 
+// Search box for the side menu / drawer: results are listed inline (no floating dropdown).
+function searchIn(after) {
+  const inp = h("input", { type: "search", placeholder: t("tools_search_ph"), "aria-label": t("search"), autocomplete: "off" }), res = h("div", { class: "sresults hide" });
+  const items = [...CATS.map(([id, ic]) => ({ name: t("cat_" + id), href: "#/c/" + id, icon: ic })), ...REG.map((x) => ({ name: t("tool_" + x.id), desc: t("desc_" + x.id), href: toolHref(x), icon: ICON[x.id] || "•" }))];
+  const upd = () => {
+    const q = inp.value.trim().toLowerCase(); res.classList.toggle("hide", !q); if (!q) return;
+    const r = items.filter((x) => (x.name + " " + (x.desc || "")).toLowerCase().includes(q)).slice(0, 12);
+    res.replaceChildren(...(r.length ? r.map((x) => h("a", { href: x.href, onclick: () => { inp.value = ""; upd(); if (after) after(); } }, h("span", { "aria-hidden": "true" }, x.icon), h("span", {}, x.name))) : [h("div", { class: "small muted" }, t("no_results"))]));
+  };
+  inp.addEventListener("input", upd); inp.addEventListener("keydown", (e) => { if (e.key === "Escape") { inp.value = ""; upd(); } });
+  return h("div", { class: "sbox" }, inp, res);
+}
+
 // ---- Pages ----
 function home() {
   const feat = REG.filter((x) => ["assistant", "write", "qr", "calc", "quiz", "todo", "resume", "story"].includes(x.id));
@@ -109,8 +122,8 @@ function drawer() {
   langSel.style.width = "auto";
   const who = state.me ? h("div", { class: "who" }, h("span", { class: "av" }, "👤"), h("div", {}, h("b", {}, state.me.user.username || state.me.user.email), h("div", { class: "muted small" }, state.me.effectiveTier.toUpperCase()))) : h("div", { class: "who" }, h("span", { class: "av" }, "👤"), h("a", { class: "btn sm", href: "#/login", onclick: close }, t("login")));
   const panel = h("div", { class: "panel", role: "dialog", "aria-modal": "true", "aria-label": t("menu") }, who,
-    h("nav", { class: "nav" }, lnk("#/", "🏠", t("home")), lnk("#/dashboard", "▦", t("dashboard")), CATS.map(([id, ic]) => lnk("#/c/" + id, ic, t("cat_" + id))), lnk("#/pricing", "💎", t("pricing")), lnk("#/account", "👤", state.me ? t("account") : t("login"))),
-    h("div", { class: "links" }, h("a", { href: "/impressum.html" }, t("impressum")), h("a", { href: "/privacy.html" }, t("privacy")), h("a", { href: "/terms.html" }, t("terms")), h("a", { href: "#/enterprise", onclick: close }, t("enterprise"))),
+    h("div", { class: "dsearch" }, searchIn(close)), h("nav", { class: "nav" }, lnk("#/", "🏠", t("home")), lnk("#/dashboard", "▦", t("dashboard")), CATS.map(([id, ic]) => lnk("#/c/" + id, ic, t("cat_" + id))), lnk("#/pricing", "💎", t("pricing")), lnk("#/account", "👤", state.me ? t("account") : t("login"))),
+    h("div", { class: "links" }, h("a", { href: "/impressum.html" }, t("impressum")), h("a", { href: "/privacy.html" }, t("privacy")), h("a", { href: "/terms.html" }, t("terms")), h("a", { href: "/offer.html" }, t("offer")), h("a", { href: "/payment.html" }, t("payment_info")), h("a", { href: "#/enterprise", onclick: close }, t("enterprise"))),
     h("div", { class: "foot" }, themeBtn, langSel, h("button", { class: "icon-btn", type: "button", onclick: close, "aria-label": t("close") }, "✕")));
   const el = h("div", { class: "drawer", "data-d": "1" }, panel, h("div", { class: "shade", onclick: close }));
   el.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
@@ -124,7 +137,7 @@ function statBar() {
 function shell(parts) {
   const cur = parts[0] === "c" ? parts[1] : parts[0] === "t" ? (REG.find((x) => x.id === parts[1])?.cats[0]) : parts[0] || "home";
   const link = (href, ic, label, key) => h("a", { href, class: cur === key ? "on" : "" }, h("span", { class: "ic", "aria-hidden": "true" }, ic), h("span", {}, label));
-  const side = h("aside", { class: "side" }, h("a", { class: "brand", href: "#/" }, h("span", { class: "logo" }, "L"), h("span", {}, h("b", {}, "LifeHub"), h("small", {}, "One platform. Endless possibilities."))),
+  const side = h("aside", { class: "side" }, h("a", { class: "brand", href: "#/" }, h("span", { class: "logo" }, "L"), h("span", {}, h("b", {}, "LifeHub"), h("small", {}, "One platform. Endless possibilities."))), searchIn(),
     h("nav", { class: "nav" }, link("#/", "🏠", t("home"), "home"), link("#/dashboard", "▦", t("dashboard"), "dashboard"), CATS.map(([id, ic]) => link("#/c/" + id, ic, t("cat_" + id), id)), link("#/pricing", "💎", t("pricing"), "pricing"), link("#/account", "👤", state.me ? t("account") : t("login"), "account")));
   const themeBtn = h("button", { class: "icon-btn", type: "button", "aria-label": t("theme"), onclick: () => { applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark"); } }, "🌓");
   const langSel = h("select", { class: "icon-btn", "aria-label": t("language"), onchange: (e) => { setLang(e.target.value); render(); } }, LANGS.map((l) => h("option", { value: l, selected: l === state.lang }, l.toUpperCase())));
@@ -135,7 +148,7 @@ function shell(parts) {
   const top = h("header", { class: "top" }, h("a", { class: "mbrand", href: "#/" }, h("span", { class: "logo" }, "L"), h("span", {}, "LifeHub")), sbox, statBar(), sbtn, langSel, themeBtn, state.me ? h("a", { class: "icon-btn tl", href: "#/account" }, "👤 " + (state.me.user.username || state.me.effectiveTier.toUpperCase())) : h("a", { class: "btn tl", href: "#/login" }, t("login")));
   const menuBtn = h("button", { type: "button", onclick: drawer }, h("span", { class: "ic", "aria-hidden": "true" }, "☰"), h("span", {}, t("menu")));
   const bottom = h("nav", { class: "bottom", "aria-label": "Primary" }, menuBtn, link("#/dashboard", "▦", t("dashboard"), "dashboard"), link("#/c/ai", "🤖", t("nav_ai"), "ai"), link("#/c/tools", "🧰", t("nav_tools"), "tools"), link("#/account", "👤", state.me ? t("nav_account") : t("nav_login"), "account"));
-  const footer = h("footer", { class: "footer" }, h("span", {}, "© LifeHub"), h("a", { href: "/impressum.html" }, t("impressum")), h("a", { href: "/privacy.html" }, t("privacy")), h("a", { href: "/terms.html" }, t("terms")), h("a", { href: "/cancellation.html" }, t("cancellation")), h("a", { href: "#/enterprise" }, t("enterprise")));
+  const footer = h("footer", { class: "footer" }, h("span", {}, "© LifeHub"), h("a", { href: "/impressum.html" }, t("impressum")), h("a", { href: "/privacy.html" }, t("privacy")), h("a", { href: "/terms.html" }, t("terms")), h("a", { href: "/cancellation.html" }, t("cancellation")), h("a", { href: "/offer.html" }, t("offer")), h("a", { href: "/payment.html" }, t("payment_info")), h("a", { href: "#/enterprise" }, t("enterprise")));
   return h("div", { class: "layout" }, side, h("div", { class: "main" }, top, h("main", { class: "page" }, page(parts), footer)), bottom);
 }
 

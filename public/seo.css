@@ -5,3 +5,5 @@
 .hero{border-radius:22px;padding:28px 22px;background:linear-gradient(135deg,#8b6cff,#3b82f6);color:#fff;margin-bottom:24px}.hero h1{margin:0 0 .3em;font-size:1.9rem}.hero p{margin:.3em 0 1em;max-width:620px}.hero .btn{background:#fff;color:#2a2f52}
 .grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}.card{display:block;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;text-decoration:none;color:var(--text)}.card h3{margin:0 0 .3em;font-size:1rem}.card p{margin:0;color:var(--muted);font-size:.9rem}
 .langsw a{margin-left:10px}.crumbs{color:var(--muted);font-size:.88rem;margin-bottom:10px}.crumbs a{color:var(--muted)}h2{margin-top:1.6em}
+
+body,button,input,textarea,select{font-family:"Times New Roman",Times,"Liberation Serif",serif!important}

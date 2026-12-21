@@ -130,6 +130,12 @@ const RAWKEY = /\b(tool|desc|ph|topic|f|o|e|u|com|lb|dt|cat|catdesc|feat|game|tc
   await page.evaluate(() => { location.hash = "#/dashboard"; }); await page.waitForSelector(".kpis");
   check("dashboard shows credits and plan tiles (logged in)", (await page.locator(".kpi").count()) >= 6 && /^\d+$/.test((await page.locator(".kpi.main b").innerText()).trim()), await page.locator(".kpis").innerText());
   check("top bar shows plan and credits", (await page.locator(".top .stat b").count()) === 2);
+  await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; location.hash = "#/t/assistant"; }); await page.waitForSelector("textarea, .card input");
+  const fld = page.locator("textarea, .card input").first();
+  check("dark theme: text inside fields is white", (await fld.evaluate((e) => getComputedStyle(e).color)) === "rgb(255, 255, 255)");
+  check("font is Times New Roman in fields and body", /Times New Roman/.test(await fld.evaluate((e) => getComputedStyle(e).fontFamily)) && /Times New Roman/.test(await page.evaluate(() => getComputedStyle(document.body).fontFamily)));
+  await page.fill(".side .sbox input", "QR"); check("side menu tool search lists the QR tool", (await page.locator(".side .sresults a").count()) >= 1 && /QR/.test(await page.locator(".side .sresults").innerText()));
+  for (const f of ["offer", "payment"]) { const r = await fetch(BASE + "/" + f + ".html"); const tx = await r.text(); check("legal page /" + f + ".html is served in EN and RU", r.status === 200 && /lang="en"/.test(tx) && /lang="ru"/.test(tx)); }
   await page.evaluate(() => { location.hash = "#/pricing"; }); await page.waitForSelector(".plans");
   check("pricing shows the ruble (YooKassa) card with prices", /490 ₽|490 \u20bd/.test(await page.locator(".card.stack:has-text('YooKassa'), .card.stack:has-text('ЮKassa')").first().innerText()));
   check("page opts out of browser auto-translation", (await page.evaluate(() => document.documentElement.getAttribute("translate"))) === "no" && (await page.locator('meta[name=google][content=notranslate]').count()) === 1);

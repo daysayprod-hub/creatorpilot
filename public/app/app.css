@@ -104,3 +104,17 @@ a.btn{text-decoration:none}
  .bottom{grid-template-columns:repeat(5,minmax(0,1fr))}.bottom a span:last-child,.bottom button span:last-child{max-width:100%;overflow:hidden;text-overflow:ellipsis}
  .kpi b{font-size:1.35rem}}
 @media(max-width:860px){.bottom a,.bottom button{font-size:.62rem;padding:4px 0}.bottom a span:last-child,.bottom button span:last-child{text-overflow:clip}}
+
+/* Dark theme: white text everywhere, also inside fields; Times New Roman throughout */
+:root{--font:"Times New Roman",Times,"Liberation Serif",serif}
+:root:not([data-theme=light]){--text:#fff}
+html,body,button,input,textarea,select,.hero,.btn,.card,.nav a,.bottom,.out,.pbody{font-family:var(--font)}
+body{font-size:17px}
+input,textarea,select{color:var(--text);-webkit-text-fill-color:var(--text);caret-color:var(--text);font-family:var(--font);font-size:1rem}
+input::placeholder,textarea::placeholder{color:var(--muted);-webkit-text-fill-color:var(--muted);opacity:1}
+:root[data-theme=dark] .out,:root[data-theme=dark] .pbody,:root[data-theme=dark] .md{color:#fff}
+:root[data-theme=dark] option{background:#161c2b;color:#fff}
+/* side / drawer tool search */
+.sbox{padding:0 6px 8px}.sbox input{width:100%;padding:9px 12px}
+.sresults{display:grid;gap:2px;margin-top:6px;max-height:40vh;overflow:auto}.sresults a{display:flex;gap:8px;padding:8px 10px;border-radius:12px;text-decoration:none;color:var(--text)}.sresults a:hover{background:var(--card2)}
+.dsearch{padding:10px 12px 0}

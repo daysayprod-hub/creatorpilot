@@ -5,3 +5,5 @@ body{margin:0;background:var(--bg);color:var(--text);font:16px/1.6 Inter,system-
 .notice{border:1px solid var(--line);background:var(--card);border-radius:12px;padding:12px 14px}.todo{background:rgba(246,203,101,.25);border-radius:4px;padding:0 3px}
 .foot{display:flex;gap:14px;flex-wrap:wrap;margin-top:34px;color:var(--muted);font-size:.9rem}.langs{display:flex;gap:10px;margin:8px 0 16px}
 hr{border:0;border-top:1px solid var(--line);margin:34px 0}
+
+body,button,input,textarea,select{font-family:"Times New Roman",Times,"Liberation Serif",serif!important}
