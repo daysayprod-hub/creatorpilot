@@ -3,7 +3,9 @@ import { rateLimit, logSecurity, sameOrigin, verifyTurnstile } from "./security.
 import { getUser, register, checkLogin, createSession, sessionCookie, clearCookie, validateEmail, validatePassword, hashPassword, publicUser } from "./auth.js";
 import { TIERS, effectiveTier, tierAtLeast, reserveCredits, releaseCredits, addTokens, getUsage } from "./plans.js";
 import { TOOLS, buildTask, shapeOutput, callAI, aiConfigured } from "./ai.js";
-import { billingEnabled, createCheckout, createCreditsCheckout, listInvoices, createPortal, changePlan, setCancel, cancelNow, verifyWebhook, handleWebhook } from "./billing.js";
+import { billingEnabled, createCheckout, createCreditsCheckout, listInvoices, createPortal, changePlan, setCancel, cancelNow, providerName } from "./pay.js";
+import { verifyWebhook, handleWebhook } from "./billing.js";
+import * as PP from "./paypal.js";
 import { mailConfigured, requireVerified, sendMail, createEmailToken, consumeEmailToken, mailTexts } from "./mail.js";
 import { itemsRoutes } from "./routes/items.js";
 import { gamesRoutes } from "./routes/games.js";
@@ -41,6 +43,22 @@ async function route(request, env, url) {
   if (!path.startsWith("/api/")) return env.ASSETS.fetch(request);
   const ip = clientIp(request);
 
+  if (path === "/api/paypal/webhook") {
+    if (method !== "POST") throw new HttpError(405, "method_not_allowed");
+    if (env.PAYMENT_PROVIDER !== "paypal") throw new HttpError(404, "not_found");
+    const raw = await request.text();
+    if (raw.length > 1_000_000) throw new HttpError(413, "payload_too_large");
+    if (!(await PP.verifyWebhook(env, request.headers, raw))) { await logSecurity(env, "webhook_bad_signature", { ip }); throw new HttpError(400, "bad_signature"); }
+    let event;
+    try { event = JSON.parse(raw); } catch { throw new HttpError(400, "invalid_json"); }
+    if (!event?.id || !event?.event_type) throw new HttpError(400, "invalid_event");
+    const ins = await env.DB.prepare("INSERT OR IGNORE INTO stripe_events(event_id,type,processed_at) VALUES(?,?,?)").bind(event.id, event.event_type, now()).run();
+    if (!ins.meta.changes) return json({ received: true, duplicate: true });
+    try { await PP.handleWebhook(env, event); }
+    catch (e) { await env.DB.prepare("DELETE FROM stripe_events WHERE event_id=?").bind(event.id).run(); console.error("paypal webhook failed", e?.stack || e); throw new HttpError(500, "webhook_failed"); }
+    return json({ received: true });
+  }
+
   if (path === "/api/stripe/webhook") {
     if (method !== "POST") throw new HttpError(405, "method_not_allowed");
     const raw = await request.text();
@@ -77,7 +95,7 @@ async function route(request, env, url) {
   if (path === "/api/config" && method === "GET") {
     return json({
       turnstileSiteKey: env.TURNSTILE_SITEKEY || null,
-      billingEnabled: billingEnabled(env),
+      billingEnabled: billingEnabled(env), billingProvider: providerName(env),
       priceLabels: { plus: env.PRICE_LABEL_PLUS || null, pro: env.PRICE_LABEL_PRO || null, credits100: env.PRICE_LABEL_CREDITS || null },
       tiers: TIERS,
       tools: Object.fromEntries(Object.entries(TOOLS).map(([k, v]) => [k, { min: v.min, cost: v.cost }])),
@@ -290,7 +308,9 @@ async function route(request, env, url) {
     if (act === "checkout") return json({ url: await createCheckout(env, user, planArg()) });
     if (act === "credits") return json({ url: await createCreditsCheckout(env, user) });
     if (act === "portal") return json({ url: await createPortal(env, user) });
-    if (act === "change") { await changePlan(env, user, planArg()); return json({ ok: true, pending: "awaiting_webhook" }); }
+    if (act === "change") { const url = await changePlan(env, user, planArg()); return json({ ok: true, pending: "awaiting_webhook", ...(url ? { url } : {}) }); }
+    if (act === "paypal/capture" && env.PAYMENT_PROVIDER === "paypal") return json(await PP.captureCredits(env, user, b.order_id));
+    if (act === "paypal/sync" && env.PAYMENT_PROVIDER === "paypal") { if (!/^I-[A-Z0-9]{6,30}$/.test(String(b.subscription_id || ""))) throw new HttpError(400, "invalid_subscription"); return json({ status: await PP.syncSubscription(env, b.subscription_id, user.id) }); }
     if (act === "cancel") { await setCancel(env, user, true); return json({ ok: true, pending: "awaiting_webhook" }); }
     if (act === "resume") { await setCancel(env, user, false); return json({ ok: true, pending: "awaiting_webhook" }); }
   }

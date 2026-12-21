@@ -12,7 +12,11 @@ export const dayNow = () => new Date().toISOString().slice(0, 10);
 
 // A paid tier counts only while Stripe reports the subscription as paid.
 export function effectiveTier(user) {
-  if (user.tier !== "free" && user.sub_status && ["active", "trialing"].includes(user.sub_status)) return user.tier;
+  if (user.tier !== "free" && user.sub_status && ["active", "trialing"].includes(user.sub_status)) {
+    // A cancelled-at-period-end plan stays valid only until the paid period is over (providers that send no "ended" event).
+    if (user.cancel_at_period_end && user.current_period_end && user.current_period_end < Math.floor(Date.now() / 1000)) return "free";
+    return user.tier;
+  }
   return "free";
 }
 

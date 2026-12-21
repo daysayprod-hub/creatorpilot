@@ -1,4 +1,4 @@
-import { h, t, hasKey, state, api, ls, setLang, LANGS, go, refreshMe, tier, tierOk, btn } from "./core.js";
+import { h, t, hasKey, state, api, ls, setLang, LANGS, go, refreshMe, tier, tierOk, btn, toast, errText } from "./core.js";
 import * as T from "./tools.js";
 import * as G from "./games.js";
 import * as V from "./views.js";
@@ -145,10 +145,22 @@ function render() {
   document.title = "LifeHub — " + t("slogan");
   root.replaceChildren(shell(parts)); window.scrollTo(0, 0);
 }
+// PayPal sends the buyer back to /app/?pp=sub|credits&... ; the server re-reads the order/subscription from PayPal, the URL is never trusted.
+async function paypalReturn() {
+  const q = new URLSearchParams(location.search), kind = q.get("pp"); if (!kind) return;
+  history.replaceState(null, "", "/app/#/account");
+  if (!state.me) return;
+  try {
+    if (kind === "credits" && q.get("token")) { await api("POST", "/api/billing/paypal/capture", { order_id: q.get("token") }); toast(t("credits_added")); }
+    else if (kind === "sub" && q.get("subscription_id")) { await api("POST", "/api/billing/paypal/sync", { subscription_id: q.get("subscription_id") }); toast(t("plan_change_pending")); }
+    await refreshMe();
+  } catch (e) { toast(errText(e)); }
+}
 async function boot() {
   try { state.cfg = await api("GET", "/api/config"); } catch { root.replaceChildren(h("div", { class: "page" }, h("div", { class: "notice bad" }, t("e_generic")))); return; }
   try { await refreshMe(); } catch { state.me = null; }
   if (state.me && state.me.user.lang !== state.lang && !new URLSearchParams(location.search).get("l") && !ls.get("lhLang")) setLang(state.me.user.lang);
+  await paypalReturn();
   window.addEventListener("hashchange", render); render();
 }
 boot();
