@@ -92,7 +92,8 @@ const RAWKEY = /\b(tool|desc|ph|topic|f|o|e|u|com|lb|dt|cat|catdesc|feat|game|tc
   await page.click(".item button[aria-label]"); await page.waitForSelector("text=Nothing here yet");
   check("todo delete", true);
   await go("/t/habit"); await page.fill("input[maxlength='200']", "Read"); await page.click("button:has-text('Add')"); await page.waitForSelector(".item");
-  await page.click(".item button:has-text('Check in')"); await page.waitForSelector(".item button:has-text('✓')"); check("habit check-in", /🔥 1/.test(await txt()));
+  await page.click(".item button[aria-label='Check in']"); await page.waitForSelector(".item button[aria-label='Check in'][disabled]"); check("habit streak +", /\b1\b/.test(await page.textContent(".flame")) && await page.isDisabled(".item button[aria-label='Check in']"));
+  await page.click(".item button[aria-label='Reset streak']"); await page.waitForTimeout(400); check("habit reset", /\b0\b/.test(await page.textContent(".flame")));
   await go("/t/goal"); await page.fill("input[maxlength='200']", "Run 5k"); await page.click("button:has-text('Add')"); await page.waitForSelector("input[type=range]"); check("goal with progress bar", true);
   await go("/t/event"); await page.fill("input[maxlength='200']", "Dentist"); await page.click("button:has-text('Add')"); await page.waitForSelector(".item"); check("schedule event", (await txt()).includes("Dentist"));
 

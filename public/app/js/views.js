@@ -1,4 +1,4 @@
-import { h, t, hasKey, state, api, toast, copy, download, errText, btn, field, select, busy, tier, tierOk, TIER_ORDER, fmtDate, go, refreshMe, ls } from "./core.js";
+import { icon, h, t, hasKey, state, api, toast, copy, download, errText, btn, field, select, busy, tier, tierOk, TIER_ORDER, fmtDate, go, refreshMe, ls } from "./core.js";
 
 const box = (...k) => h("div", { class: "card stack" }, ...k);
 export const needLogin = () => h("div", { class: "notice warn" }, t("login_required"), " ", h("a", { href: "#/login" }, t("login")), " · ", h("a", { href: "#/register" }, t("register")));
@@ -83,26 +83,51 @@ export function savedDocs() {
 
 // ---------- Daily Life: generic items ----------
 const today = () => new Date().toISOString().slice(0, 10);
+const HR = 3600000, DAY = 86400000;
+const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const spanText = (ms) => { const a = Math.abs(ms), d = Math.floor(a / DAY), hh = Math.floor((a % DAY) / HR), m = Math.floor((a % HR) / 60000); return (d ? [t("u_d", d), t("u_h", hh)] : hh ? [t("u_h", hh), t("u_m", m)] : [t("u_m", m)]).join(" "); };
+export const dueMs = (it) => { if (!it.due) return null; const tm = it.data?.time || (it.kind === "event" ? "00:00" : "23:59"); const x = new Date(`${it.due}T${/^\d\d:\d\d$/.test(tm) ? tm : "23:59"}:00`).getTime(); return Number.isNaN(x) ? null : x; };
+// Habit streak rules: "+" counts once per 16 h; after 16 h the flame turns grey (streak kept); after 48 h without a check-in the streak is 0.
+export function habitState(d, now = Date.now()) {
+  let last = Number(d?.last) || 0, streak = Number(d?.streak);
+  if (!last && d?.days?.length) { const days = [...d.days].sort(); last = new Date(days[days.length - 1] + "T20:00:00").getTime(); }
+  if (!Number.isFinite(streak)) { const s = new Set(d?.days || []); streak = 0; const x = new Date(last); while (s.has(localDay(x))) { streak++; x.setDate(x.getDate() - 1); } }
+  const idle = last ? now - last : Infinity;
+  return { last, streak: last && idle <= 48 * HR ? streak : 0, grey: !last || idle > 16 * HR, canAdd: !last || idle >= 16 * HR, expired: !!last && idle > 48 * HR };
+}
 export function itemsView(kind) {
   if (!state.me) return needLogin(); const root = h("div", { class: "stack" }), list = h("div", { class: "stack" });
-  const title = h("input", { maxlength: "200", placeholder: t("ph_item_" + kind) }); const due = ["todo", "goal", "event"].includes(kind) ? h("input", { type: "date", value: kind === "event" ? today() : "" }) : null;
-  const time = kind === "event" ? h("input", { type: "time" }) : null;
+  const title = h("input", { maxlength: "200", placeholder: t("ph_item_" + kind) }); const hasDue = ["todo", "goal", "event"].includes(kind);
+  const due = hasDue ? h("input", { type: "date", value: kind === "event" ? localDay() : "", "aria-label": t("deadline") }) : null;
+  const time = hasDue ? h("input", { type: "time", "aria-label": t("time") }) : null;
+  const clock = kind === "event" ? h("div", { class: "clock" }) : null; const tickClock = () => { if (clock) clock.textContent = new Date().toLocaleString(state.lang === "ru" ? "ru-RU" : "en-GB", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }); };
   const add = btn(t("add"), null); add.addEventListener("click", busy(add, async () => {
     if (!title.value.trim()) return; if (kind === "event" && !due.value) return toast(t("pick_date"));
-    try { await api("POST", "/api/items", { kind, title: title.value, due: due?.value || undefined, data: kind === "habit" ? { days: [] } : kind === "goal" ? { progress: 0 } : kind === "event" ? { time: time.value } : undefined }); title.value = ""; await load(); } catch (e) { toast(errText(e)); }
+    const data = kind === "habit" ? { streak: 0, last: 0 } : kind === "goal" ? { progress: 0, ...(time?.value ? { time: time.value } : {}) } : hasDue && time.value ? { time: time.value } : undefined;
+    try { await api("POST", "/api/items", { kind, title: title.value, due: due?.value || undefined, data }); title.value = ""; await load(); } catch (e) { toast(errText(e)); }
   }));
   title.addEventListener("keydown", (e) => e.key === "Enter" && add.click());
-  const streak = (days) => { const s = new Set(days); let n = 0, d = new Date(); if (!s.has(d.toISOString().slice(0, 10))) d.setDate(d.getDate() - 1); while (s.has(d.toISOString().slice(0, 10))) { n++; d.setDate(d.getDate() - 1); } return n; };
+  const upd = (it, data) => api("PATCH", "/api/items/" + it.id, { data }).then(load).catch((e) => toast(errText(e)));
+  const leftEl = (it) => { const el = h("div", { class: "left small" }); el._it = it; return el; };
+  const paintLeft = (el) => { const it = el._it, ms = dueMs(it); if (ms === null || it.done) { el.textContent = ""; return; } const d = ms - Date.now(); el.textContent = (d >= 0 ? (it.kind === "goal" ? t("goal_left") : t("time_left")) + ": " + spanText(d) : t("overdue") + ": " + spanText(d)); el.className = "left small " + (d < 0 ? "bad" : d < 8 * HR ? "warn" : "muted"); };
   const row = (it) => {
-    const del = btn("✕", async () => { await api("DELETE", "/api/items/" + it.id); load(); }, "btn ghost sm", { "aria-label": t("delete") });
-    if (kind === "habit") { const days = it.data?.days || [], did = days.includes(today()); return h("div", { class: "item" }, h("span", { class: "t" }, it.title, h("span", { class: "muted small" }, `  🔥 ${streak(days)}`)), btn(did ? "✓" : t("check_in"), async () => { const nd = did ? days.filter((d) => d !== today()) : [...days, today()].slice(-400); await api("PATCH", "/api/items/" + it.id, { data: { days: nd } }); load(); }, did ? "btn sm ghost" : "btn sm"), del); }
-    if (kind === "goal") { const p = it.data?.progress || 0; const bar = h("div", { class: "bar" }, h("i")); bar.firstChild.style.width = p + "%"; const rng = h("input", { type: "range", min: "0", max: "100", step: "5", value: p, "aria-label": t("progress") }); rng.addEventListener("change", async () => { await api("PATCH", "/api/items/" + it.id, { data: { progress: Number(rng.value) }, done: Number(rng.value) === 100 }); load(); }); return h("div", { class: "card stack" }, h("div", { class: "row between" }, h("b", {}, it.title), del), it.due ? h("span", { class: "muted small" }, t("deadline") + ": " + it.due) : null, bar, rng, h("span", { class: "muted small" }, p + "%")); }
-    if (kind === "event") return h("div", { class: "item" }, h("span", { class: "t" }, h("b", {}, it.due + (it.data?.time ? " " + it.data.time : "")), "  ", it.title), del);
+    const del = btn(icon("trash"), async () => { await api("DELETE", "/api/items/" + it.id); load(); }, "btn ghost sm", { "aria-label": t("delete") });
+    if (kind === "habit") {
+      const s = habitState(it.data), flame = h("span", { class: "flame" + (s.grey ? " grey" : ""), title: s.grey ? t("flame_grey") : "" }, icon("flame"), " ", String(s.streak));
+      const plus = btn("+", () => upd(it, { ...it.data, streak: s.expired || !s.last ? 1 : s.streak + 1, last: Date.now() }), "btn sm", { "aria-label": t("check_in"), title: s.canAdd ? t("check_in") : t("next_in", 0) }); plus.disabled = !s.canAdd;
+      const reset = btn("✕", () => upd(it, { ...it.data, streak: 0, last: 0 }), "btn ghost sm", { "aria-label": t("reset_streak"), title: t("reset_streak") });
+      return h("div", { class: "item" }, h("span", { class: "t" }, it.title, h("div", { class: "small muted" }, s.last ? t("last_check") + ": " + new Date(s.last).toLocaleString(state.lang === "ru" ? "ru-RU" : "en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : t("no_check"))), flame, plus, reset, del);
+    }
+    if (kind === "goal") { const p = it.data?.progress || 0; const bar = h("div", { class: "bar" }, h("i")); bar.firstChild.style.width = p + "%"; const rng = h("input", { type: "range", min: "0", max: "100", step: "5", value: p, "aria-label": t("progress") }); rng.addEventListener("change", async () => { await api("PATCH", "/api/items/" + it.id, { data: { ...it.data, progress: Number(rng.value) }, done: Number(rng.value) >= 100 }); load(); }); const le = leftEl(it); paintLeft(le); return h("div", { class: "item col" }, h("div", { class: "row between" }, h("span", { class: "t" }, it.title, it.due ? h("span", { class: "muted small" }, "  · " + it.due + (it.data?.time ? " " + it.data.time : "")) : null), del), le, bar, rng); }
     const cb = h("input", { type: "checkbox", checked: it.done, "aria-label": it.title, onchange: async (e) => { await api("PATCH", "/api/items/" + it.id, { done: e.target.checked }); load(); } });
-    return h("div", { class: "item" + (it.done ? " done" : "") }, cb, h("span", { class: "t" }, it.title, it.due ? h("span", { class: "muted small" }, "  · " + it.due) : null), del);
+    const le = leftEl(it); paintLeft(le);
+    const when = kind === "event" ? h("b", {}, it.due + (it.data?.time ? " " + it.data.time : "") + "  ") : null;
+    return h("div", { class: "item" + (it.done ? " done" : "") }, cb, h("span", { class: "t" }, when, it.title, kind === "todo" && it.due ? h("span", { class: "muted small" }, "  · " + it.due + (it.data?.time ? " " + it.data.time : "")) : null, le), del);
   };
   const load = async () => { try { let { items } = await api("GET", "/api/items?kind=" + kind); if (kind === "event") items.sort((a, b) => (a.due + (a.data?.time || "")).localeCompare(b.due + (b.data?.time || ""))); list.replaceChildren(items.length ? items.map(row) : h("p", { class: "muted" }, t("empty"))); } catch (e) { list.replaceChildren(h("div", { class: "notice bad" }, errText(e))); } };
-  root.append(h("div", { class: "card stack" }, h("div", { class: "row" }, title, due, time, add)), list); load(); return root;
+  clearInterval(window.__lhTick); tickClock();
+  window.__lhTick = setInterval(() => { if (!root.isConnected) return clearInterval(window.__lhTick); tickClock(); root.querySelectorAll(".left").forEach(paintLeft); if (kind === "habit") load(); }, 30000);
+  root.append(clock, h("div", { class: "card stack" }, h("div", { class: "row" }, title, due, time, add)), list); load(); return root;
 }
 
 // ---------- Community ----------
