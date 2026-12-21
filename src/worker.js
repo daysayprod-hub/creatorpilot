@@ -6,6 +6,7 @@ import { TOOLS, buildTask, shapeOutput, callAI, aiConfigured } from "./ai.js";
 import { billingEnabled, createCheckout, createCreditsCheckout, listInvoices, createPortal, changePlan, setCancel, cancelNow, providerName } from "./pay.js";
 import { verifyWebhook, handleWebhook } from "./billing.js";
 import * as PP from "./paypal.js";
+import * as YK from "./yookassa.js";
 import { mailConfigured, requireVerified, sendMail, createEmailToken, consumeEmailToken, mailTexts } from "./mail.js";
 import { itemsRoutes } from "./routes/items.js";
 import { gamesRoutes } from "./routes/games.js";
@@ -59,6 +60,17 @@ async function route(request, env, url) {
     return json({ received: true });
   }
 
+  if (path === "/api/yookassa/webhook") {
+    if (method !== "POST") throw new HttpError(405, "method_not_allowed");
+    if (!YK.enabled(env)) throw new HttpError(404, "not_found");
+    if (!(await rateLimit(env, `ykwh:${ip}`, 120, 60)).ok) return err(429, "rate_limited");
+    const raw = await request.text(); if (raw.length > 100_000) throw new HttpError(413, "payload_too_large");
+    let ev; try { ev = JSON.parse(raw); } catch { throw new HttpError(400, "invalid_json"); }
+    if (ev?.type === "notification" && ev.event === "payment.succeeded") await YK.settle(env, ev.object?.id); // re-read from YooKassa; body is only a hint
+    else if (ev?.event?.startsWith?.("refund")) await logSecurity(env, "yk_refund", { detail: String(ev.object?.id || "") });
+    return json({ received: true });
+  }
+
   if (path === "/api/stripe/webhook") {
     if (method !== "POST") throw new HttpError(405, "method_not_allowed");
     const raw = await request.text();
@@ -95,7 +107,7 @@ async function route(request, env, url) {
   if (path === "/api/config" && method === "GET") {
     return json({
       turnstileSiteKey: env.TURNSTILE_SITEKEY || null,
-      billingEnabled: billingEnabled(env), billingProvider: providerName(env),
+      billingEnabled: billingEnabled(env), billingProvider: providerName(env), yookassa: YK.publicConfig(env),
       priceLabels: { plus: env.PRICE_LABEL_PLUS || null, pro: env.PRICE_LABEL_PRO || null, credits100: env.PRICE_LABEL_CREDITS || null },
       tiers: TIERS,
       tools: Object.fromEntries(Object.entries(TOOLS).map(([k, v]) => [k, { min: v.min, cost: v.cost }])),
@@ -305,6 +317,8 @@ async function route(request, env, url) {
     const b = await readJson(request);
     const act = path.slice("/api/billing/".length);
     const planArg = () => oneOf(b.plan, ["plus", "pro"], null) ?? (() => { throw new HttpError(400, "invalid_plan"); })();
+    if (act === "yookassa/checkout") return json({ url: await YK.createPayment(env, user, b) });
+    if (act === "yookassa/check") return json({ status: await YK.settleLast(env, user) });
     if (act === "checkout") return json({ url: await createCheckout(env, user, planArg()) });
     if (act === "credits") return json({ url: await createCreditsCheckout(env, user) });
     if (act === "portal") return json({ url: await createPortal(env, user) });

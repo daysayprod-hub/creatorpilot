@@ -147,7 +147,13 @@ function render() {
 }
 // PayPal sends the buyer back to /app/?pp=sub|credits&... ; the server re-reads the order/subscription from PayPal, the URL is never trusted.
 async function paypalReturn() {
-  const q = new URLSearchParams(location.search), kind = q.get("pp"); if (!kind) return;
+  const q = new URLSearchParams(location.search), kind = q.get("pp");
+  if (q.get("yk")) { // YooKassa return: the server re-reads the payment from YooKassa
+    history.replaceState(null, "", "/app/#/account"); if (!state.me) return;
+    try { const r = await api("POST", "/api/billing/yookassa/check", {}); toast(r.status === "granted" || r.status === "already" ? t("yk_paid") : t("yk_pending")); await refreshMe(); } catch (e) { toast(errText(e)); }
+    return;
+  }
+  if (!kind) return;
   history.replaceState(null, "", "/app/#/account");
   if (!state.me) return;
   try {
