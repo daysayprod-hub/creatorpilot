@@ -185,12 +185,15 @@ export function verify(token) {
 const price = (k) => state.cfg.priceLabels[k] || "—";
 export function pricing() {
   const cfg = state.cfg, cur = state.me ? tier() : null; const info = [];
+  const consent = h("input", { type: "checkbox", "data-c": "1" });
+  const needConsent = () => { if (consent.checked) return false; toast(t("e_consent_required")); consent.focus(); return true; };
+  const consentBox = state.me ? h("label", { class: "notice row" }, consent, h("span", {}, t("consent_pre"), " ", h("a", { href: "/offer.html", target: "_blank", rel: "noopener" }, t("offer")), " ", t("consent_post"))) : null;
   const planCard = (id) => {
     const L = cfg.tiers[id]; const feats = [`${L.credits} ${t("credits_month")}`, `${t("input_up_to")} ${L.maxInput} ${t("chars")}`, `${t("saved_projects")}: ${L.maxDocs}`, id === "free" ? t("feat_free_tools") : t("feat_tools_" + id), L.ads ? t("feat_ads") : t("feat_noads")];
-    const action = !state.me ? h("a", { class: "btn", href: "#/register" }, t("get_started")) : id === "free" ? (cur === "free" ? h("span", { class: "badge" }, t("current")) : null) : cur === id ? h("span", { class: "badge " + id }, t("current")) : (() => { const b = btn(cur === "free" ? t("upgrade") : t("switch_plan"), null); b.disabled = !cfg.billingEnabled; b.addEventListener("click", busy(b, async () => { try { const r = await api("POST", cur === "free" ? "/api/billing/checkout" : "/api/billing/change", { plan: id }); if (r.url) location.href = r.url; else { toast(t("plan_change_pending")); } } catch (e) { toast(errText(e)); } })); return b; })();
+    const action = !state.me ? h("a", { class: "btn", href: "#/register" }, t("get_started")) : id === "free" ? (cur === "free" ? h("span", { class: "badge" }, t("current")) : null) : cur === id ? h("span", { class: "badge " + id }, t("current")) : (() => { const b = btn(cur === "free" ? t("upgrade") : t("switch_plan"), null); b.disabled = !cfg.billingEnabled; b.addEventListener("click", busy(b, async () => { if (needConsent()) return; try { const r = await api("POST", cur === "free" ? "/api/billing/checkout" : "/api/billing/change", { plan: id, consent: true }); if (r.url) location.href = r.url; else { toast(t("plan_change_pending")); } } catch (e) { toast(errText(e)); } })); return b; })();
     return h("div", { class: "card plan stack" + (cur === id ? " cur" : "") }, h("h3", {}, id.toUpperCase()), h("div", { class: "price" }, id === "free" ? "€0" : price(id), h("small", {}, id === "free" ? "" : " / " + t("month"))), h("ul", {}, feats.map((f) => h("li", {}, f))), action);
   };
-  const credits = h("div", { class: "card stack" }, h("h3", {}, t("credits_pack")), h("div", { class: "price" }, price("credits100")), h("p", { class: "muted" }, t("credits_pack_desc")), (() => { const b = btn(t("buy"), null); b.disabled = !state.me || !cfg.billingEnabled; b.addEventListener("click", busy(b, async () => { try { location.href = (await api("POST", "/api/billing/credits", {})).url; } catch (e) { toast(errText(e)); } })); return b; })());
+  const credits = h("div", { class: "card stack" }, h("h3", {}, t("credits_pack")), h("div", { class: "price" }, price("credits100")), h("p", { class: "muted" }, t("credits_pack_desc")), (() => { const b = btn(t("buy"), null); b.disabled = !state.me || !cfg.billingEnabled; b.addEventListener("click", busy(b, async () => { if (needConsent()) return; try { location.href = (await api("POST", "/api/billing/credits", { consent: true })).url; } catch (e) { toast(errText(e)); } })); return b; })());
   const rub = (() => {
     const y = cfg.yookassa; if (!y) return null;
     const planSel = select(["plus", "pro"], "plus", (x) => x.toUpperCase()), monSel = select(y.months.map(String), "1", (m) => t("yk_months", Number(m)));
@@ -198,13 +201,14 @@ export function pricing() {
     const upd = () => { priceEl.textContent = total() + " ₽"; }; planSel.addEventListener("change", upd); monSel.addEventListener("change", upd); upd();
     const pay = (getBody) => async (ev) => {
       if (!state.me) { location.hash = "#/login"; return; }
+      if (needConsent()) return;
       const b = ev.currentTarget; if (b.disabled) return; b.disabled = true;
-      try { location.href = (await api("POST", "/api/billing/yookassa/checkout", getBody())).url; } catch (e) { toast(errText(e)); b.disabled = false; }
+      try { location.href = (await api("POST", "/api/billing/yookassa/checkout", { ...getBody(), consent: true })).url; } catch (e) { toast(errText(e)); b.disabled = false; }
     };
     const b1 = btn(t("yk_pay"), pay(() => ({ kind: "plan", plan: planSel.value, months: Number(monSel.value) }))), b2 = btn(t("yk_credits", y.prices.credits), pay(() => ({ kind: "credits" })), "btn ghost");
     return h("div", { class: "card stack" }, h("h3", {}, t("yk_title")), h("p", { class: "muted" }, t("yk_desc")), h("div", { class: "row" }, field(t("yk_plan"), planSel), field(t("yk_period"), monSel)), priceEl, h("div", { class: "row" }, b1, b2));
   })();
-  return h("div", { class: "stack" }, !cfg.billingEnabled ? h("div", { class: "notice warn" }, t("billing_unavailable")) : h("div", { class: "notice" }, t("test_mode_note")), h("div", { class: "plans" }, ["free", "plus", "pro"].map(planCard)), credits, rub, h("div", { class: "card stack" }, h("h3", {}, t("enterprise")), h("p", { class: "muted" }, t("enterprise_desc")), h("a", { class: "btn ghost", href: "#/enterprise" }, t("contact_sales"))), h("p", { class: "muted small" }, t("vat_note")));
+  return h("div", { class: "stack" }, consentBox, !cfg.billingEnabled ? h("div", { class: "notice warn" }, t("billing_unavailable")) : h("div", { class: "notice" }, t("test_mode_note")), h("div", { class: "plans" }, ["free", "plus", "pro"].map(planCard)), credits, rub, h("div", { class: "card stack" }, h("h3", {}, t("enterprise")), h("p", { class: "muted" }, t("enterprise_desc")), h("a", { class: "btn ghost", href: "#/enterprise" }, t("contact_sales"))), h("p", { class: "muted small" }, t("vat_note")));
 }
 export function enterprise() {
   const f = { name: h("input", { maxlength: "100" }), email: h("input", { type: "email" }), company: h("input", { maxlength: "150" }), size: h("input", { maxlength: "30" }), msg: h("textarea", { maxlength: "1500" }) }; const res = h("div"), holder = h("div"), tok = turnstile(holder); const b = btn(t("send"), null);

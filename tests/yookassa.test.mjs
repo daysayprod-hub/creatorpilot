@@ -52,36 +52,36 @@ test("config exposes ruble prices and months", async () => {
   const r = await client().call("GET", "/api/config"); assert.deepEqual(r.json.yookassa.months, [1, 3, 12]); assert.equal(r.json.yookassa.prices.plus, 490);
 });
 test("payment creation: RUB amount computed server-side, auth and idempotence key sent, nothing granted yet", async () => {
-  const a = await newUser(), r = await a.c.call("POST", "/api/billing/yookassa/checkout", { kind: "plan", plan: "pro", months: 12 });
+  const a = await newUser(), r = await a.c.call("POST", "/api/billing/yookassa/checkout", { kind: "plan", consent: true, plan: "pro", months: 12 });
   assert.equal(r.status, 200, JSON.stringify(r.json)); const p = pays[idOf(r.json.url)];
   assert.equal(p.amount.value, "14900.00"); assert.equal(p.amount.currency, "RUB"); assert.equal(p.metadata.user_id, a.id); assert.equal(badAuth, 0);
   assert.equal(urow(a.id).tier, "free");
-  assert.equal((await a.c.call("POST", "/api/billing/yookassa/checkout", { kind: "plan", plan: "gold", months: 1 })).status, 400);
-  assert.equal((await a.c.call("POST", "/api/billing/yookassa/checkout", { kind: "plan", plan: "plus", months: 7 })).status, 400);
-  assert.equal((await client().call("POST", "/api/billing/yookassa/checkout", { kind: "credits" })).status, 401);
+  assert.equal((await a.c.call("POST", "/api/billing/yookassa/checkout", { kind: "plan", consent: true, plan: "gold", months: 1 })).status, 400);
+  assert.equal((await a.c.call("POST", "/api/billing/yookassa/checkout", { kind: "plan", consent: true, plan: "plus", months: 7 })).status, 400);
+  assert.equal((await client().call("POST", "/api/billing/yookassa/checkout", { kind: "credits", consent: true })).status, 401);
 });
 test("webhook for an unpaid payment, or an unknown id, grants nothing", async () => {
-  const a = await newUser(), id = idOf((await a.c.call("POST", "/api/billing/yookassa/checkout", { kind: "plan", plan: "plus", months: 1 })).json.url);
+  const a = await newUser(), id = idOf((await a.c.call("POST", "/api/billing/yookassa/checkout", { kind: "plan", consent: true, plan: "plus", months: 1 })).json.url);
   assert.equal(await hook(id), 200); assert.equal(urow(a.id).tier, "free", "status pending at YooKassa → no access");
   assert.equal(await hook(crypto.randomUUID()), 200); assert.equal(await hook("not-a-uuid"), 200);
 });
 test("paid plan: webhook grants prepaid time once; time expires; renewal extends", async () => {
-  const a = await newUser(), id = idOf((await a.c.call("POST", "/api/billing/yookassa/checkout", { kind: "plan", plan: "plus", months: 3 })).json.url); succeed(id);
+  const a = await newUser(), id = idOf((await a.c.call("POST", "/api/billing/yookassa/checkout", { kind: "plan", consent: true, plan: "plus", months: 3 })).json.url); succeed(id);
   assert.equal(await hook(id), 200); const u = urow(a.id), t = Math.floor(Date.now() / 1000);
   assert.equal(u.tier, "plus"); assert.equal(u.cap, 1); assert.ok(Math.abs(u.pe - (t + 90 * 86400)) < 60);
   assert.equal(await hook(id), 200); assert.equal(urow(a.id).pe, u.pe, "replay does not extend twice");
   assert.equal((await a.c.call("GET", "/api/me")).json.effectiveTier, "plus");
-  const id2 = idOf((await a.c.call("POST", "/api/billing/yookassa/checkout", { kind: "plan", plan: "plus", months: 1 })).json.url); succeed(id2); await a.c.call("POST", "/api/billing/yookassa/check", {});
+  const id2 = idOf((await a.c.call("POST", "/api/billing/yookassa/checkout", { kind: "plan", consent: true, plan: "plus", months: 1 })).json.url); succeed(id2); await a.c.call("POST", "/api/billing/yookassa/check", {});
   assert.ok(Math.abs(urow(a.id).pe - (u.pe + 30 * 86400)) < 5, "same tier extends from the current end");
   execSync(`npx wrangler d1 execute creatorpilot --local --persist-to ${PERSIST} --command "UPDATE users SET current_period_end=1000 WHERE id='${a.id}'" --json`, { stdio: "ignore" });
   assert.equal((await a.c.call("GET", "/api/me")).json.effectiveTier, "free", "access ends with the prepaid period");
 });
 test("tampered amount at YooKassa is refused", async () => {
-  const a = await newUser(), id = idOf((await a.c.call("POST", "/api/billing/yookassa/checkout", { kind: "plan", plan: "pro", months: 1 })).json.url); succeed(id); pays[id].amount.value = "1.00";
+  const a = await newUser(), id = idOf((await a.c.call("POST", "/api/billing/yookassa/checkout", { kind: "plan", consent: true, plan: "pro", months: 1 })).json.url); succeed(id); pays[id].amount.value = "1.00";
   await hook(id); assert.equal(urow(a.id).tier, "free");
 });
 test("credits: +100 once via check route; another user cannot settle it", async () => {
-  const a = await newUser(), b = await newUser(), id = idOf((await a.c.call("POST", "/api/billing/yookassa/checkout", { kind: "credits" })).json.url);
+  const a = await newUser(), b = await newUser(), id = idOf((await a.c.call("POST", "/api/billing/yookassa/checkout", { kind: "credits", consent: true })).json.url);
   assert.equal(pays[id].amount.value, "290.00"); assert.equal((await a.c.call("POST", "/api/billing/yookassa/check", {})).json.status, "pending");
   succeed(id); assert.equal((await a.c.call("POST", "/api/billing/yookassa/check", {})).json.status, "granted"); assert.equal(urow(a.id).bonus, 100);
   assert.equal((await a.c.call("POST", "/api/billing/yookassa/check", {})).json.status, "already"); await hook(id); assert.equal(urow(a.id).bonus, 100, "idempotent across webhook and check");

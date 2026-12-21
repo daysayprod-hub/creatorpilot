@@ -104,7 +104,7 @@ test("registration spam from one IP is rate limited", async () => {
 
 test("unauthenticated access is rejected on every protected endpoint", async () => {
   const c = client();
-  for (const [m, p, b] of [["GET", "/api/me"], ["POST", "/api/ai/assistant", { topic: "x" }], ["GET", "/api/history"], ["GET", "/api/items?kind=todo"], ["POST", "/api/items", { kind: "todo", title: "x" }], ["POST", "/api/games/start", { game: "quiz" }], ["GET", "/api/community/posts"], ["POST", "/api/community/posts", { body: "x" }], ["GET", "/api/admin/reports"], ["POST", "/api/billing/checkout", { plan: "pro" }], ["POST", "/api/billing/credits", {}], ["GET", "/api/billing/invoices"], ["GET", "/api/me/export"], ["GET", "/api/leaderboard"]]) {
+  for (const [m, p, b] of [["GET", "/api/me"], ["POST", "/api/ai/assistant", { topic: "x" }], ["GET", "/api/history"], ["GET", "/api/items?kind=todo"], ["POST", "/api/items", { kind: "todo", title: "x" }], ["POST", "/api/games/start", { game: "quiz" }], ["GET", "/api/community/posts"], ["POST", "/api/community/posts", { body: "x" }], ["GET", "/api/admin/reports"], ["POST", "/api/billing/checkout", { plan: "pro", consent: true }], ["POST", "/api/billing/credits", { consent: true }], ["GET", "/api/billing/invoices"], ["GET", "/api/me/export"], ["GET", "/api/leaderboard"]]) {
     assert.equal((await c.call(m, p, b)).status, 401, `${m} ${p}`);
   }
 });
@@ -190,11 +190,11 @@ test("credits purchase: only verified paid session grants, idempotent, amount ch
 
 test("billing endpoints call Stripe with correct prices; no entitlement from redirect", async () => {
   const u = await newUser(); calls.stripe.length = 0;
-  const r = await u.c.call("POST", "/api/billing/checkout", { plan: "plus" });
+  const r = await u.c.call("POST", "/api/billing/checkout", { plan: "plus", consent: true });
   assert.equal(r.status, 200); assert.match(r.json.url, /checkout\.stripe\.test/);
   assert.ok(calls.stripe.at(-1).body.includes("price_plus_test") && calls.stripe.at(-1).body.includes("subscription"));
-  assert.equal((await u.c.call("POST", "/api/billing/checkout", { plan: "enterprise" })).status, 400);
-  const cr = await u.c.call("POST", "/api/billing/credits", {}); assert.equal(cr.status, 200);
+  assert.equal((await u.c.call("POST", "/api/billing/checkout", { plan: "enterprise", consent: true })).status, 400);
+  const cr = await u.c.call("POST", "/api/billing/credits", { consent: true }); assert.equal(cr.status, 200);
   const b = decodeURIComponent(calls.stripe.at(-1).body); assert.ok(b.includes("price_credits_test") && b.includes("mode=payment"));
   assert.equal((await u.c.call("GET", "/api/me")).json.effectiveTier, "free");
   assert.equal((await u.c.call("GET", "/api/billing/invoices")).json.items.length, 0, "no customer, no invoices");

@@ -68,20 +68,20 @@ test("config reports PayPal as provider and billing enabled", async () => {
   assert.equal(r.json.billingProvider, "paypal"); assert.equal(r.json.billingEnabled, true);
 });
 test("checkout creates plans once (EUR, correct prices) and returns the PayPal approval link", async () => {
-  const a = await newUser(), r = await a.c.call("POST", "/api/billing/checkout", { plan: "pro" });
+  const a = await newUser(), r = await a.c.call("POST", "/api/billing/checkout", { plan: "pro", consent: true });
   assert.equal(r.status, 200, JSON.stringify(r.json)); assert.match(r.json.url, /^https:\/\/paypal\.test\/approve\/I-SUB/);
   const pro = st.plans.find((p) => p.name.includes("Pro")); assert.equal(pro.billing_cycles[0].pricing_scheme.fixed_price.value, "15.00"); assert.equal(pro.billing_cycles[0].pricing_scheme.fixed_price.currency_code, "EUR");
-  const before = st.plans.length; await a.c.call("POST", "/api/billing/checkout", { plan: "pro" }); assert.equal(st.plans.length, before, "plan is cached, not re-created");
+  const before = st.plans.length; await a.c.call("POST", "/api/billing/checkout", { plan: "pro", consent: true }); assert.equal(st.plans.length, before, "plan is cached, not re-created");
   assert.equal(urow(a.id).tier, "free", "no entitlement before PayPal confirms");
-  assert.equal((await a.c.call("POST", "/api/billing/checkout", { plan: "gold" })).status, 400);
+  assert.equal((await a.c.call("POST", "/api/billing/checkout", { plan: "gold", consent: true })).status, 400);
 });
 test("webhook with a bad signature is rejected and changes nothing", async () => {
-  const a = await newUser(); await a.c.call("POST", "/api/billing/checkout", { plan: "plus" });
+  const a = await newUser(); await a.c.call("POST", "/api/billing/checkout", { plan: "plus", consent: true });
   const sid = Object.values(st.subs).find((s) => s.custom_id === a.id).id; activate(sid, "P-PLUS");
   const r = await hook(subHook("WH-bad1", "BILLING.SUBSCRIPTION.ACTIVATED", sid), "forged"); assert.equal(r.status, 400); assert.equal(urow(a.id).tier, "free");
 });
 test("verified ACTIVATED webhook grants the plan from PayPal data; replays are ignored", async () => {
-  const a = await newUser(); await a.c.call("POST", "/api/billing/checkout", { plan: "plus" });
+  const a = await newUser(); await a.c.call("POST", "/api/billing/checkout", { plan: "plus", consent: true });
   const sid = Object.values(st.subs).find((s) => s.custom_id === a.id).id; activate(sid, "P-PLUS");
   const ev = subHook("WH-ok1", "BILLING.SUBSCRIPTION.ACTIVATED", sid);
   assert.equal((await hook(ev)).status, 200); const u = urow(a.id); assert.equal(u.tier, "plus"); assert.equal(u.sub_status, "active"); assert.equal(u.sid, sid);
@@ -90,14 +90,14 @@ test("verified ACTIVATED webhook grants the plan from PayPal data; replays are i
   const inv = await a.c.call("GET", "/api/billing/invoices"); assert.equal(inv.json.items[0].amount, 500);
 });
 test("a user cannot sync someone else's subscription", async () => {
-  const a = await newUser(), b = await newUser(); await a.c.call("POST", "/api/billing/checkout", { plan: "plus" });
+  const a = await newUser(), b = await newUser(); await a.c.call("POST", "/api/billing/checkout", { plan: "plus", consent: true });
   const sid = Object.values(st.subs).find((s) => s.custom_id === a.id).id; activate(sid, "P-PLUS");
   const r = await b.c.call("POST", "/api/billing/paypal/sync", { subscription_id: sid }); assert.equal(r.status, 403); assert.equal(urow(b.id).tier, "free");
   assert.equal((await a.c.call("POST", "/api/billing/paypal/sync", { subscription_id: sid })).status, 200); assert.equal(urow(a.id).tier, "plus");
   assert.equal((await a.c.call("POST", "/api/billing/paypal/sync", { subscription_id: "../x" })).status, 400);
 });
 test("cancel keeps paid time until the period ends, then drops to free; resume is refused", async () => {
-  const a = await newUser(); await a.c.call("POST", "/api/billing/checkout", { plan: "pro" });
+  const a = await newUser(); await a.c.call("POST", "/api/billing/checkout", { plan: "pro", consent: true });
   const sid = Object.values(st.subs).find((s) => s.custom_id === a.id).id; activate(sid, "P-PRO"); await hook(subHook("WH-c1", "BILLING.SUBSCRIPTION.ACTIVATED", sid));
   assert.equal((await a.c.call("POST", "/api/billing/cancel", {})).status, 200);
   let u = urow(a.id); assert.equal(u.cap, 1); assert.equal(u.tier, "pro"); assert.equal((await a.c.call("GET", "/api/me")).json.effectiveTier, "pro");
@@ -106,24 +106,24 @@ test("cancel keeps paid time until the period ends, then drops to free; resume i
   assert.equal((await a.c.call("GET", "/api/me")).json.effectiveTier, "free", "access ends with the paid period");
 });
 test("plan change returns an approval link and does not change the plan itself", async () => {
-  const a = await newUser(); await a.c.call("POST", "/api/billing/checkout", { plan: "plus" });
+  const a = await newUser(); await a.c.call("POST", "/api/billing/checkout", { plan: "plus", consent: true });
   const sid = Object.values(st.subs).find((s) => s.custom_id === a.id).id; activate(sid, "P-PLUS"); await hook(subHook("WH-ch1", "BILLING.SUBSCRIPTION.ACTIVATED", sid));
-  const r = await a.c.call("POST", "/api/billing/change", { plan: "pro" }); assert.match(r.json.url, /revise/); assert.equal(urow(a.id).tier, "plus");
+  const r = await a.c.call("POST", "/api/billing/change", { plan: "pro", consent: true }); assert.match(r.json.url, /revise/); assert.equal(urow(a.id).tier, "plus");
 });
 test("credits: capture grants 100 once, only for the order's owner, only for the exact amount", async () => {
   const a = await newUser(), b = await newUser();
-  const url = (await a.c.call("POST", "/api/billing/credits", {})).json.url; const oid = url.split("/").pop();
+  const url = (await a.c.call("POST", "/api/billing/credits", { consent: true })).json.url; const oid = url.split("/").pop();
   assert.equal((await a.c.call("POST", "/api/billing/paypal/capture", { order_id: oid })).status, 402, "not approved/completed yet → no credits");
   st.orders[oid].status = "APPROVED";
   assert.equal((await b.c.call("POST", "/api/billing/paypal/capture", { order_id: oid })).status, 403); assert.equal(urow(b.id).bonus, 0);
   assert.equal((await a.c.call("POST", "/api/billing/paypal/capture", { order_id: oid })).status, 200); assert.equal(urow(a.id).bonus, 100);
   assert.equal((await a.c.call("POST", "/api/billing/paypal/capture", { order_id: oid })).status, 200); assert.equal(urow(a.id).bonus, 100, "idempotent");
-  const url2 = (await a.c.call("POST", "/api/billing/credits", {})).json.url, o2 = url2.split("/").pop(); st.orders[o2].status = "APPROVED"; st.captureAmount = "0.01";
+  const url2 = (await a.c.call("POST", "/api/billing/credits", { consent: true })).json.url, o2 = url2.split("/").pop(); st.orders[o2].status = "APPROVED"; st.captureAmount = "0.01";
   assert.equal((await a.c.call("POST", "/api/billing/paypal/capture", { order_id: o2 })).status, 402); st.captureAmount = "2.99"; assert.equal(urow(a.id).bonus, 100);
   assert.equal((await a.c.call("POST", "/api/billing/paypal/capture", { order_id: "bad id" })).status, 400);
 });
 test("credits webhook backup grant shares the idempotency key with the capture route", async () => {
-  const a = await newUser(), oid = (await a.c.call("POST", "/api/billing/credits", {})).json.url.split("/").pop();
+  const a = await newUser(), oid = (await a.c.call("POST", "/api/billing/credits", { consent: true })).json.url.split("/").pop();
   const ev = { id: "WH-cap1", event_type: "PAYMENT.CAPTURE.COMPLETED", resource: { id: "CAP1", status: "COMPLETED", custom_id: "credits100:" + a.id, amount: { value: "2.99", currency_code: "EUR" }, supplementary_data: { related_ids: { order_id: oid } } } };
   assert.equal((await hook(ev)).status, 200); assert.equal(urow(a.id).bonus, 100);
   st.orders[oid].status = "APPROVED"; await a.c.call("POST", "/api/billing/paypal/capture", { order_id: oid }); assert.equal(urow(a.id).bonus, 100, "no double grant");

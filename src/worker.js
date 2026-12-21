@@ -316,6 +316,8 @@ async function route(request, env, url) {
     if (!(await rateLimit(env, `bill:${user.id}`, 10, 300)).ok) return err(429, "rate_limited");
     const b = await readJson(request);
     const act = path.slice("/api/billing/".length);
+    // Every purchase needs the explicit consent given by the checkbox (offer accepted, immediate start, loss of withdrawal right).
+    if (["checkout", "credits", "change", "yookassa/checkout"].includes(act) && b.consent !== true) throw new HttpError(400, "consent_required");
     const planArg = () => oneOf(b.plan, ["plus", "pro"], null) ?? (() => { throw new HttpError(400, "invalid_plan"); })();
     if (act === "yookassa/checkout") return json({ url: await YK.createPayment(env, user, b) });
     if (act === "yookassa/check") return json({ status: await YK.settleLast(env, user) });

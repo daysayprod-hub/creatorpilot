@@ -109,7 +109,7 @@ const RAWKEY = /\b(tool|desc|ph|topic|f|o|e|u|com|lb|dt|cat|catdesc|feat|game|tc
   await page.click("button:has-text('♡')"); await page.waitForSelector("button:has-text('♥')"); check("like works", true);
 
   await go("/pricing"); check("pricing shows 3 plans + credits", (await page.locator(".plan").count()) === 3 && /€5/.test(await txt()) && /€15/.test(await txt()));
-  await page.click("button:has-text('Upgrade') >> nth=0"); await page.waitForURL(/checkout\.stripe\.test/); check("checkout redirects to Stripe (mock)", true);
+  await page.check(".notice input[type=checkbox]"); await page.click("button:has-text('Upgrade') >> nth=0"); await page.waitForURL(/checkout\.stripe\.test/); check("checkout redirects to Stripe (mock)", true);
   await go("/account"); check("account shows subscription, payments, data sections", /Subscription/.test(await txt()) && /Payment history/.test(await txt()) && /Export my data/.test(await txt()));
 
   // mobile
@@ -138,6 +138,9 @@ const RAWKEY = /\b(tool|desc|ph|topic|f|o|e|u|com|lb|dt|cat|catdesc|feat|game|tc
   for (const f of ["offer", "payment"]) { const r = await fetch(BASE + "/" + f + ".html"); const tx = await r.text(); check("legal page /" + f + ".html is served in EN and RU", r.status === 200 && /lang="en"/.test(tx) && /lang="ru"/.test(tx)); }
   await page.evaluate(() => { location.hash = "#/pricing"; }); await page.waitForSelector(".plans");
   check("pricing shows the ruble (YooKassa) card with prices", /490 ₽|490 \u20bd/.test(await page.locator(".card.stack:has-text('YooKassa'), .card.stack:has-text('ЮKassa')").first().innerText()));
+  check("pricing has the consent checkbox", (await page.locator(".notice input[type=checkbox]").count()) === 1);
+  await page.locator(".card.stack:has-text('YooKassa'), .card.stack:has-text('ЮKassa')").first().locator("button").first().click();
+  check("payment button refuses without consent (toast, no redirect)", /consent|согласие/i.test(await page.locator(".toast").last().innerText()) && page.url().includes("/app/"));
   check("page opts out of browser auto-translation", (await page.evaluate(() => document.documentElement.getAttribute("translate"))) === "no" && (await page.locator('meta[name=google][content=notranslate]').count()) === 1);
   check("mobile top bar has visible icon buttons (search, theme)", (await mp.locator(".top .icon-btn:visible").count()) >= 2);
   await mp.click(".top .mob >> nth=0"); check("mobile search icon opens the search field", await mp.locator(".top .search.open input").isVisible());
