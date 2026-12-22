@@ -11,7 +11,7 @@ for (const f of pages) {
   const t = /<title>([^<]*)/.exec(s)[1]; if (titles.has(t) && f !== "public/index.html") fail(`${f}: duplicate title`); titles.add(t);
   for (const m of s.matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/g)) { try { const j = JSON.parse(m[1]); if (!j["@context"]) fail(`${f}: ld+json context`); } catch { fail(`${f}: invalid JSON-LD`); } }
   for (const m of s.matchAll(/href="(\/[^"]*)"/g)) if (!exists(m[1])) fail(`${f}: broken link ${m[1]}`);
-  if (/<script(?![^>]*ld\+json)[^>]*>/.test(s) || /\sstyle="/.test(s) || /\son\w+=/.test(s)) fail(`${f}: inline script/style violates CSP`);
+  if (/<script(?![^>]*(ld\+json|src=))[^>]*>/.test(s) || /\sstyle="/.test(s) || /\son\w+=/.test(s)) fail(`${f}: inline script/style violates CSP`);
 }
 const sm = fs.readFileSync("public/sitemap.xml", "utf8"); const locs = [...sm.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
 for (const l of locs) { const p = new URL(l).pathname; if (!exists(p)) fail("sitemap URL has no file: " + p); }
