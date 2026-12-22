@@ -148,3 +148,4 @@ svg{flex:none}.nav .ic,.bottom .ic,.card .big,.icon-btn{color:var(--muted)}
 .tabs2{display:grid;grid-template-columns:1fr 1fr;background:var(--card2);border-radius:99px;padding:4px;margin-bottom:14px}.tabs2 a{text-align:center;padding:9px;border-radius:99px;text-decoration:none;color:var(--muted);font-weight:700}.tabs2 a.on{background:#1a7bff;color:#fff}
 @media(max-width:720px){.land{grid-template-columns:1fr;padding:20px}.land h1{font-size:1.6rem}.art{width:170px;height:325px}.chip{font-size:.72rem}.chip.c1,.chip.c3{left:-30px}.chip.c2,.chip.c4{right:-30px}.auth-wrap{grid-template-columns:1fr}.auth-wrap .art{display:none}.land.mini{grid-template-columns:1fr 110px}}
 .foot a{color:var(--muted)}
+.spark{display:flex;align-items:flex-end;gap:2px;height:60px}.spark i{flex:1;background:#1a7bff;border-radius:2px 2px 0 0;min-height:2px}

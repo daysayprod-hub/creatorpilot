@@ -196,6 +196,16 @@ export function authForm(mode) {
   }));
   return h("div", { class: "auth-wrap" }, phoneArt(), h("div", { class: "auth card" }, tabs, form));
 }
+export function adminStats() {
+  const root = h("div", { class: "stack" }, h("h1", {}, t("admin_stats")));
+  if (!state.me?.user?.is_admin) return h("div", { class: "notice bad" }, t("admin_only"));
+  api("GET", "/api/admin/stats").then((d) => {
+    const kp = (l, v) => h("div", { class: "kpi" }, h("span", {}, l), h("b", {}, String(v)));
+    const row = (k) => { const max = Math.max(1, ...d.series[k]); return h("div", { class: "card stack" }, h("div", { class: "row between" }, h("b", {}, t("st_" + k)), h("b", {}, String(d.totals30[k]))), h("div", { class: "spark", role: "img", "aria-label": t("st_" + k) }, d.series[k].map((n, i) => { const b = h("i", { title: d.days[i] + ": " + n }); b.style.height = Math.max(2, Math.round((n / max) * 100)) + "%"; return b; }))); };
+    root.append(h("div", { class: "kpis" }, kp(t("st_users"), d.live.users), kp(t("st_active_plus"), d.live.plus), kp(t("st_active_pro"), d.live.pro), kp(t("st_gens"), d.live.generations)), h("h2", {}, t("st_30")), ["visit", "signup", "sub_plus", "sub_pro", "credits"].map(row), h("p", { class: "muted small" }, t("st_note") + (d.tracking_since ? " " + d.tracking_since : "")));
+  }).catch((e) => root.append(h("div", { class: "notice bad" }, errText(e))));
+  return root;
+}
 export function forgot() {
   if (!state.cfg.features.mail) return h("div", { class: "notice warn" }, t("mail_unavailable"));
   const email = h("input", { type: "email" }), msg = h("div"); const b = btn(t("send_link"), null);
@@ -267,5 +277,6 @@ export function account() {
   const nPaint = () => { const on = NF.isOn(); nBtn.textContent = on ? t("notif_off") : t("notif_on"); nState.textContent = !NF.supported() ? t("notif_unsupported") : (typeof Notification !== "undefined" && Notification.permission === "denied" ? t("notif_denied") : t("notif_hint")); nBtn.disabled = !NF.supported(); };
   nBtn.addEventListener("click", async () => { await NF.setOn(!NF.isOn()); nPaint(); }); nPaint();
   const notif = h("div", { class: "card stack" }, h("h2", {}, icon("bell"), " ", t("notifications")), nState, nBtn);
-  root.append(sub, notif, inv, prof, hist, sec, data, btn(t("logout"), async () => { await api("POST", "/api/auth/logout", {}); state.me = null; go("/"); location.reload(); }, "btn ghost")); return root;
+  const adm = u.is_admin ? h("div", { class: "card stack" }, h("h2", {}, icon("dashboard"), " ", t("admin_stats")), h("a", { class: "btn", href: "#/admin" }, t("admin_open"))) : null;
+  root.append(sub, notif, adm, inv, prof, hist, sec, data, btn(t("logout"), async () => { await api("POST", "/api/auth/logout", {}); state.me = null; go("/"); location.reload(); }, "btn ghost")); return root;
 }

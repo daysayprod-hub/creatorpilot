@@ -1,3 +1,4 @@
+import { bump } from "./stats.js";
 // PayPal provider (Subscriptions + Orders v2). Same surface as billing.js so the router can switch with PAYMENT_PROVIDER=paypal.
 // Money state is only ever changed from data fetched from PayPal's API with our own credentials
 // (webhook payloads are verified by PayPal's verify-webhook-signature API, and subscription state is re-read from the API).
@@ -129,7 +130,7 @@ async function grantOrder(env, orderId, userId, capture) {
   if (capture.status !== "COMPLETED") return false;
   if (capture.amount?.value !== CREDITS.value || capture.amount?.currency_code !== CREDITS.currency) { await logSecurity(env, "credits_amount_mismatch", { detail: `${orderId} ${capture.amount?.value} ${capture.amount?.currency_code}` }); return false; }
   const ins = await env.DB.prepare("INSERT OR IGNORE INTO credit_grants(session_id,user_id,credits,at) VALUES(?,?,?,?)").bind("pp:" + orderId, userId, CREDITS.amount, now()).run();
-  if (ins.meta.changes) await env.DB.prepare("UPDATE users SET bonus_credits=bonus_credits+? WHERE id=?").bind(CREDITS.amount, userId).run();
+  if (ins.meta.changes) { await bump(env, "credits"); await env.DB.prepare("UPDATE users SET bonus_credits=bonus_credits+? WHERE id=?").bind(CREDITS.amount, userId).run(); }
   return true;
 }
 // Called by the browser after the buyer approves. The order is read from PayPal, never trusted from the client.
@@ -159,6 +160,7 @@ export async function syncSubscription(env, subId, onlyForUserId) {
   const next = sub.billing_info?.next_billing_time ? Math.floor(Date.parse(sub.billing_info.next_billing_time) / 1000) : null;
   const q = (sql, ...b) => env.DB.prepare(sql).bind(...b).run();
   if (st === "ACTIVE" && plan) {
+    if (user.tier !== plan || user.sub_status !== "active") await bump(env, "sub_" + plan);
     await q("UPDATE users SET stripe_customer_id=COALESCE(?,stripe_customer_id), stripe_subscription_id=?, sub_status='active', tier=?, current_period_end=COALESCE(?,current_period_end), cancel_at_period_end=0, sub_event_at=? WHERE id=?", payer, sub.id, plan, next, now(), user.id);
   } else if (st === "SUSPENDED") {
     await q("UPDATE users SET stripe_subscription_id=?, sub_status='past_due', sub_event_at=? WHERE id=?", sub.id, now(), user.id);

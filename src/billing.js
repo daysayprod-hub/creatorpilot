@@ -1,3 +1,4 @@
+import { bump } from "./stats.js";
 import { enc, now, timingSafeEqual, HttpError } from "./lib.js";
 import { logSecurity } from "./security.js";
 
@@ -117,6 +118,7 @@ async function grantCredits(env, o) {
   if (o.amount_total !== 299 || o.currency !== "eur") { await logSecurity(env, "credits_amount_mismatch", { detail: `${o.id} ${o.amount_total} ${o.currency}` }); return; }
   const ins = await env.DB.prepare("INSERT OR IGNORE INTO credit_grants(session_id,user_id,credits,at) VALUES(?,?,?,?)").bind(o.id, o.client_reference_id, 100, now()).run();
   if (!ins.meta.changes) return;
+  await bump(env, "credits");
   await env.DB.prepare("UPDATE users SET bonus_credits=bonus_credits+100 WHERE id=?").bind(o.client_reference_id).run();
 }
 
@@ -133,6 +135,7 @@ async function applySubscription(env, sub, eventCreated) {
   const priceId = sub.items?.data?.[0]?.price?.id;
   const plan = planForPrice(env, priceId) || "free";
   const paid = ["active", "trialing"].includes(sub.status);
+  if (paid && (user.tier !== plan || !["active", "trialing"].includes(user.sub_status))) await bump(env, "sub_" + plan);
   const ended = ["canceled", "unpaid", "incomplete_expired"].includes(sub.status);
   await env.DB.prepare(
     "UPDATE users SET stripe_customer_id=COALESCE(stripe_customer_id,?), stripe_subscription_id=?, sub_status=?, tier=?, current_period_end=?, cancel_at_period_end=?, sub_event_at=? WHERE id=?"

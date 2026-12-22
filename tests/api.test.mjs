@@ -384,3 +384,16 @@ test("photosolve: validates image, sends inlineData, costs 3 credits, failure re
   const fail = await c.call("POST", "/api/ai/photosolve", { topic: "FORCE_FAIL", image: img }); assert.ok(fail.status >= 500);
   const me = await c.call("GET", "/api/me"); assert.equal(me.json.usage.credits_used, 3);
 });
+
+test("admin stats: admin only, counts visits and signups, anonymous track", async () => {
+  const a = await newUser(); const u = await newUser();
+  assert.equal((await u.c.call("GET", "/api/admin/stats")).status, 403);
+  assert.equal((await client().call("GET", "/api/admin/stats")).status, 401);
+  sql(`UPDATE users SET is_admin=1 WHERE id='${a.id}'`);
+  const before = (await a.c.call("GET", "/api/admin/stats")).json;
+  assert.equal((await client().call("POST", "/api/track", {})).status, 200);
+  await newUser();
+  const after = (await a.c.call("GET", "/api/admin/stats")).json;
+  assert.equal(after.totals30.visit, before.totals30.visit + 1); assert.equal(after.totals30.signup, before.totals30.signup + 1);
+  assert.ok(after.live.users >= 3); assert.equal(after.series.visit.length, 30);
+});

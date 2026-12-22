@@ -97,6 +97,7 @@ function page(parts) {
     case "reset": return wrapPage(null, V.resetForm(b || ""));
     case "verify": return wrapPage(null, V.verify(b || ""));
     case "dashboard": return wrapPage(null, dashboard());
+    case "admin": return wrapPage(null, V.adminStats());
     case "account": return wrapPage(t("account"), V.account());
     case "pricing": return wrapPage(t("pricing"), V.pricing());
     case "enterprise": return wrapPage(null, V.enterprise());
@@ -180,6 +181,7 @@ async function paypalReturn() {
 }
 async function boot() {
   try { state.cfg = await api("GET", "/api/config"); } catch { root.replaceChildren(h("div", { class: "page" }, h("div", { class: "notice bad" }, t("e_generic")))); return; }
+  try { if (!sessionStorage.getItem("lh_v")) { sessionStorage.setItem("lh_v", "1"); api("POST", "/api/track", {}).catch(() => {}); } } catch {}
   try { await refreshMe(); } catch { state.me = null; }
   import("./notify.js").then((N) => { if (N.isOn()) N.start(); });
   if (state.me && state.me.user.lang !== state.lang && !new URLSearchParams(location.search).get("l") && !ls.get("lhLang")) setLang(state.me.user.lang);

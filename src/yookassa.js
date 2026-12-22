@@ -1,3 +1,4 @@
+import { bump } from "./stats.js";
 // YooKassa (RUB, Russian cards). Prepaid access (no auto-renewal) + one-off credit packs.
 // Payment truth always comes from GET /v3/payments/{id} with our own credentials; the webhook body and the browser are never trusted.
 // Pending payments live in rates_cache (key yk_pay:<paymentId>) so unknown ids are dropped without any outbound call.
@@ -60,7 +61,8 @@ export async function settle(env, paymentId, onlyUserId) {
   }
   const ins = await env.DB.prepare("INSERT OR IGNORE INTO credit_grants(session_id,user_id,credits,at) VALUES(?,?,?,?)").bind("yk:" + paymentId, meta.u, meta.k === "credits" ? 100 : 0, now()).run();
   if (!ins.meta.changes) return "already";
-  if (meta.k === "credits") { await env.DB.prepare("UPDATE users SET bonus_credits=bonus_credits+100 WHERE id=?").bind(meta.u).run(); return "granted"; }
+  if (meta.k === "credits") { await bump(env, "credits"); await env.DB.prepare("UPDATE users SET bonus_credits=bonus_credits+100 WHERE id=?").bind(meta.u).run(); return "granted"; }
+  await bump(env, "sub_" + meta.p);
   const u = await env.DB.prepare("SELECT tier, sub_status, current_period_end FROM users WHERE id=?").bind(meta.u).first(); if (!u) return "unknown";
   const t = now(), start = u.tier === meta.p && u.sub_status === "active" && u.current_period_end > t ? u.current_period_end : t;
   // Prepaid: cancel_at_period_end=1 makes effectiveTier() drop to free when the paid time is over.

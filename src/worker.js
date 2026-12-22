@@ -8,6 +8,7 @@ import { verifyWebhook, handleWebhook } from "./billing.js";
 import * as PP from "./paypal.js";
 import * as YK from "./yookassa.js";
 import { mailConfigured, requireVerified, sendMail, createEmailToken, consumeEmailToken, mailTexts } from "./mail.js";
+import { bump, adminStats } from "./stats.js";
 import { pushRoutes, runReminders } from "./push.js";
 import { itemsRoutes } from "./routes/items.js";
 import { gamesRoutes } from "./routes/games.js";
@@ -96,6 +97,11 @@ async function route(request, env, url) {
   }
 
   if (path === "/api/health") return json({ ok: true });
+  if (path === "/api/track" && method === "POST") { // anonymous visit counter: no cookie, no IP stored
+    if (!sameOrigin(request, url)) throw new HttpError(403, "forbidden");
+    if (!(await rateLimit(env, `track:${ip}`, 30, 60)).ok) return err(429, "rate_limited");
+    await bump(env, "visit"); return json({ ok: true });
+  }
   if ((await rateLimit(env, `ip:${ip}`, 300, 60)).ok === false) {
     await logSecurity(env, "ip_rate_limited", { ip });
     return err(429, "rate_limited", { "Retry-After": "30" });
@@ -160,6 +166,7 @@ async function route(request, env, url) {
     const id = await register(env, email, password, body.lang);
     let user = await env.DB.prepare("SELECT * FROM users WHERE id=?").bind(id).first();
     if (mailConfigured(env)) await sendVerification(env, user, user.lang);
+    await bump(env, "signup");
     const token = await createSession(env, id);
     return json({ user: publicUser(user) }, 201, { "Set-Cookie": sessionCookie(token) });
   }
@@ -301,6 +308,7 @@ async function route(request, env, url) {
       .bind(user.id, user.id, TIERS[tier].maxHistory).run();
     return json({ id, ...out, usage: await getUsage(env, user.id) });
   }
+  if (path === "/api/admin/stats" && method === "GET") return adminStats(env, user);
   if (path === "/api/history" && method === "GET") {
     const rows = await env.DB.prepare("SELECT id,tool,input,output,created_at FROM generations WHERE user_id=? ORDER BY created_at DESC, rowid DESC LIMIT 100").bind(user.id).all();
     return json({ items: rows.results.map((r) => ({ ...r, input: JSON.parse(r.input), output: JSON.parse(r.output) })) });
