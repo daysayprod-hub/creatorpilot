@@ -8,6 +8,7 @@ import { verifyWebhook, handleWebhook } from "./billing.js";
 import * as PP from "./paypal.js";
 import * as YK from "./yookassa.js";
 import { mailConfigured, requireVerified, sendMail, createEmailToken, consumeEmailToken, mailTexts } from "./mail.js";
+import { pushRoutes, runReminders } from "./push.js";
 import { itemsRoutes } from "./routes/items.js";
 import { gamesRoutes } from "./routes/games.js";
 import { communityRoutes, USERNAME_RE } from "./routes/community.js";
@@ -16,6 +17,7 @@ import { ACHIEVEMENTS } from "./content.js";
 const CURRENCIES = ["EUR", "USD", "GBP", "RUB", "CHF", "PLN", "CZK", "TRY", "UAH", "KZT", "CNY", "JPY", "INR", "CAD", "AUD"];
 
 export default {
+  async scheduled(event, env, ctx) { ctx.waitUntil(runReminders(env)); },
   async fetch(request, env) {
     const url = new URL(request.url);
     try { return await route(request, env, url); }
@@ -308,7 +310,7 @@ async function route(request, env, url) {
     return json({ ok: true });
   }
 
-  for (const h of [itemsRoutes, gamesRoutes, communityRoutes]) { const r = await h(ctx); if (r) return r; }
+  for (const h of [pushRoutes, itemsRoutes, gamesRoutes, communityRoutes]) { const r = await h(ctx); if (r) return r; }
 
   // ---- billing ----
   if (path === "/api/billing/invoices" && method === "GET") return json({ items: await listInvoices(env, user) });

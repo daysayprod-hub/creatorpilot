@@ -22,9 +22,11 @@
     "APP_ORIGIN": "https://creatorpilot.daysayprod.workers.dev",
     "GEMINI_MODEL": "gemini-3.5-flash-lite",
     "GLOBAL_DAILY_GENERATION_CAP": "2000",
+    "VAPID_PUBLIC_KEY": "BJCumwl3rSljef4CXzLoqf1qued3uGP_4BAAKR-793h_g4D2CFmlCS6d57gehvzoOoIZYTe5dGNjx0knVsWcVzg",
     "PRICE_LABEL_PLUS": "€5",
     "PRICE_LABEL_PRO": "€15",
     "PRICE_LABEL_CREDITS": "€2.99"
   },
+  "triggers": { "crons": ["*/5 * * * *"] },
   "observability": { "enabled": true }
 }

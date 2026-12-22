@@ -104,7 +104,9 @@ export function itemsView(kind) {
   const clock = kind === "event" ? h("div", { class: "clock" }) : null; const tickClock = () => { if (clock) clock.textContent = new Date().toLocaleString(state.lang === "ru" ? "ru-RU" : "en-GB", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }); };
   const add = btn(t("add"), null); add.addEventListener("click", busy(add, async () => {
     if (!title.value.trim()) return; if (kind === "event" && !due.value) return toast(t("pick_date"));
-    const data = kind === "habit" ? { streak: 0, last: 0 } : kind === "goal" ? { progress: 0, ...(time?.value ? { time: time.value } : {}) } : hasDue && time.value ? { time: time.value } : undefined;
+    let data = kind === "habit" ? { streak: 0, last: 0 } : kind === "goal" ? { progress: 0, ...(time?.value ? { time: time.value } : {}) } : hasDue && time.value ? { time: time.value } : undefined;
+    if (data && data.time && due?.value) data.at = new Date(`${due.value}T${data.time}:00`).getTime();
+    else if (due?.value && (kind === "todo" || kind === "goal" || kind === "event")) { const d0 = data || {}; d0.at = new Date(`${due.value}T${kind === "event" ? "00:00" : "23:59"}:00`).getTime(); data = d0; }
     try { await api("POST", "/api/items", { kind, title: title.value, due: due?.value || undefined, data }); title.value = ""; await load(); } catch (e) { toast(errText(e)); }
   }));
   title.addEventListener("keydown", (e) => e.key === "Enter" && add.click());
