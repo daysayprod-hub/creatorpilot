@@ -178,6 +178,7 @@ async function paypalReturn() {
 async function boot() {
   try { state.cfg = await api("GET", "/api/config"); } catch { root.replaceChildren(h("div", { class: "page" }, h("div", { class: "notice bad" }, t("e_generic")))); return; }
   try { await refreshMe(); } catch { state.me = null; }
+  import("./notify.js").then((N) => { if (N.isOn()) N.start(); });
   if (state.me && state.me.user.lang !== state.lang && !new URLSearchParams(location.search).get("l") && !ls.get("lhLang")) setLang(state.me.user.lang);
   await paypalReturn();
   window.addEventListener("hashchange", render); render();

@@ -112,6 +112,15 @@ const RAWKEY = /\b(tool|desc|ph|topic|f|o|e|u|com|lb|dt|cat|catdesc|feat|game|tc
   await go("/pricing"); check("pricing shows 3 plans + credits", (await page.locator(".plan").count()) === 3 && /€5/.test(await txt()) && /€15/.test(await txt()));
   await page.check(".notice input[type=checkbox]"); await page.click("button:has-text('Upgrade') >> nth=0"); await page.waitForURL(/checkout\.stripe\.test/); check("checkout redirects to Stripe (mock)", true);
   await go("/account"); check("account shows subscription, payments, data sections", /Subscription/.test(await txt()) && /Payment history/.test(await txt()) && /Export my data/.test(await txt()));
+  check("account has reminders toggle", await page.isVisible("button:has-text('Turn on reminders')"));
+  const lg = await page.evaluate(async () => {
+    const N = await import("/app/js/notify.js"), V = await import("/app/js/views.js"), H = 3600e3, now = Date.now();
+    const mk = (ms) => { const d = new Date(now + ms); const p = (n) => String(n).padStart(2, "0"); return { kind: "todo", done: 0, due: d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()), data: { time: p(d.getHours()) + ":" + p(d.getMinutes()) } }; };
+    const hs = V.habitState;
+    return [N.intervalFor(10 * H) === 2 * H, N.intervalFor(3 * H) === H, N.due(mk(20 * H), now, now - 2.5 * H), !N.due(mk(20 * H), now, now - 1.5 * H), N.due(mk(5 * H), now, now - 1.2 * H), !N.due(mk(5 * H), now, now - 0.5 * H),
+      hs({ streak: 5, last: now - 17 * H }, now).grey === true, hs({ streak: 5, last: now - 17 * H }, now).streak === 5, hs({ streak: 5, last: now - 49 * H }, now).streak === 0, hs({ streak: 5, last: now - 10 * H }, now).grey === false];
+  });
+  check("reminder intervals + habit 16h/48h rules " + JSON.stringify(lg), lg.every(Boolean));
 
   // mobile
   const m = await browser.newContext({ viewport: { width: 390, height: 780 }, isMobile: true, hasTouch: true, extraHTTPHeaders: { "CF-Connecting-IP": "10.55.0.2" } });

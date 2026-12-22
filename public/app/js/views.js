@@ -1,3 +1,4 @@
+import * as NF from "./notify.js";
 import { icon, h, t, hasKey, state, api, toast, copy, download, errText, btn, field, select, busy, tier, tierOk, TIER_ORDER, fmtDate, go, refreshMe, ls } from "./core.js";
 
 const box = (...k) => h("div", { class: "card stack" }, ...k);
@@ -258,5 +259,9 @@ export function account() {
   const sec = box(h("h2", {}, t("security")), field(t("current_password"), cp), field(t("new_password"), np, t("pw_rule")), btn(t("change_password"), async () => { try { await api("POST", "/api/me/password", { current: cp.value, password: np.value }); toast(t("saved")); cp.value = np.value = ""; } catch (e) { toast(errText(e)); } }, "btn ghost"));
   const dp = h("input", { type: "password", autocomplete: "current-password" });
   const data = box(h("h2", {}, t("your_data")), h("p", { class: "muted small" }, t("data_desc")), h("div", { class: "row" }, btn(t("export_data"), async () => { try { const r = await fetch("/api/me/export", { credentials: "same-origin" }); download("lifehub-export.json", await r.text(), "application/json"); } catch { toast(t("e_generic")); } }, "btn ghost")), field(t("delete_account_pw"), dp), btn(t("delete_account"), async () => { if (!confirm(t("delete_confirm"))) return; try { await api("DELETE", "/api/me", { password: dp.value }); state.me = null; go("/"); location.reload(); } catch (e) { toast(errText(e)); } }, "btn danger"));
-  root.append(sub, inv, prof, hist, sec, data, btn(t("logout"), async () => { await api("POST", "/api/auth/logout", {}); state.me = null; go("/"); location.reload(); }, "btn ghost")); return root;
+  const nState = h("p", { class: "muted small" }), nBtn = btn("", null, "btn");
+  const nPaint = () => { const on = NF.isOn(); nBtn.textContent = on ? t("notif_off") : t("notif_on"); nState.textContent = !NF.supported() ? t("notif_unsupported") : (typeof Notification !== "undefined" && Notification.permission === "denied" ? t("notif_denied") : t("notif_hint")); nBtn.disabled = !NF.supported(); };
+  nBtn.addEventListener("click", async () => { await NF.setOn(!NF.isOn()); nPaint(); }); nPaint();
+  const notif = h("div", { class: "card stack" }, h("h2", {}, icon("bell"), " ", t("notifications")), nState, nBtn);
+  root.append(sub, notif, inv, prof, hist, sec, data, btn(t("logout"), async () => { await api("POST", "/api/auth/logout", {}); state.me = null; go("/"); location.reload(); }, "btn ghost")); return root;
 }
