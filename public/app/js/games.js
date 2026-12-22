@@ -27,7 +27,7 @@ export function serverGame(game) {
         const r = await api("POST", "/api/games/finish", { token: s.token, answers, language: state.lang });
         await refreshMe().catch(() => {});
         root.replaceChildren(h("div", { class: "card stack" }, h("h2", {}, `${r.correct} / ${r.total}`), h("p", {}, `${t("score")}: ${r.score}${r.dailyBonus ? ` (+${r.dailyBonus} ${t("daily_bonus")})` : ""}`),
-          (r.achievements || []).map((a) => h("div", { class: "notice ok" }, "🏆 " + (state.cfg.achievements[a] ? state.cfg.achievements[a][state.lang] : a))), btn(t("play_again"), start), h("a", { class: "btn ghost", href: "#/leaderboard" }, t("leaderboard"))));
+          (r.achievements || []).map((a) => h("div", { class: "notice ok" }, "★ " + (state.cfg.achievements[a] ? state.cfg.achievements[a][state.lang] : a))), btn(t("play_again"), start), h("a", { class: "btn ghost", href: "#/leaderboard" }, t("leaderboard"))));
       } catch (e) { root.replaceChildren(h("div", { class: "notice bad" }, errText(e)), btn(t("play_again"), start)); }
     };
     ask();

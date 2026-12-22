@@ -107,7 +107,7 @@ const RAWKEY = /\b(tool|desc|ph|topic|f|o|e|u|com|lb|dt|cat|catdesc|feat|game|tc
   await go("/account"); await page.fill("input[maxlength='20']", "tester_" + String(Date.now()).slice(-6)); await page.click("button:has-text('Save')"); await page.waitForTimeout(800); await page.waitForSelector(".layout");
   await go("/community"); await page.fill("textarea", "<img src=x onerror=alert(1)> hello"); await page.click("button:has-text('Publish')"); await page.waitForSelector(".pbody");
   check("community post stored and shown as text only", (await page.locator(".pbody").first().innerText()).includes("<img") && (await page.locator(".pbody img").count()) === 0 && dialogs.length === 0);
-  await page.click("button:has-text('♡')"); await page.waitForSelector("button:has-text('♥')"); check("like works", true);
+  await page.click("button.like"); await page.waitForSelector("button.liked"); check("like works", true);
 
   await go("/pricing"); check("pricing shows 3 plans + credits", (await page.locator(".plan").count()) === 3 && /€5/.test(await txt()) && /€15/.test(await txt()));
   await page.check(".notice input[type=checkbox]"); await page.click("button:has-text('Upgrade') >> nth=0"); await page.waitForURL(/checkout\.stripe\.test/); check("checkout redirects to Stripe (mock)", true);
