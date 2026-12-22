@@ -164,6 +164,8 @@ const RAWKEY = /\b(tool|desc|ph|topic|f|o|e|u|com|lb|dt|cat|catdesc|feat|game|tc
   check("sitemap.xml and robots.txt served", (await get("/sitemap.xml")).status() === 200 && /Sitemap:/.test(await (await get("/robots.txt")).text()));
   const ah = (await get("/app/")).headers(); check("app has security headers (CSP, nosniff, frame deny, HSTS)", ah["x-content-type-options"] === "nosniff" && ah["x-frame-options"] === "DENY" && !!ah["strict-transport-security"] && /script-src 'self'/.test(ah["content-security-policy"]));
   check("no CSP violations or page errors", !problems.length, problems.slice(0, 3).join(" | "));
+  await go("/t/loan"); check("loan shows banks and applies rate", (await page.locator(".bank").count()) >= 10); await page.click(".bank button >> nth=0"); check("bank rate fills field", (await page.locator("input[type=number]").nth(1).inputValue()) === "14.9");
+  await go("/t/calc"); check("calculator has photo solver", await page.isVisible("button:has-text('Take or choose a photo')"));
   check("no alert/confirm dialogs fired", dialogs.length === 0, dialogs.join(","));
   await browser.close(); mock.close();
   const failed = results.filter((r) => !r[1]);

@@ -29,6 +29,7 @@ export const TOOLS = {
     (p) => ({ hashtags: list(p, "hashtags", 15, (h) => { const x = cut(h, 60).replace(/\s+/g, ""); return /^#\S+$/.test(x) && x; }) })),
   script: T("free", 2, 3500, false, (b, c) => `You write short video scripts. ${GUARD} Language: ${c.lang}. Platform: ${oneOf(b.platform, PLATFORMS, "TikTok")}. Length about ${int(b.duration, 15, 60, 45)} seconds. Tone: ${oneOf(b.tone, TONES, "friendly")}. Strong hook in 2 seconds, scene cues, call to action. ${wrap("topic", c.topic)}`),
   proofread: T("free", 1, 2500, false, (b, c) => `You are a meticulous proofreader. ${GUARD} Language of the text is the language of the input. Return the corrected text, then a short bullet list of the main corrections. ${wrap("text", c.topic)}`),
+  photosolve: T("free", 3, 3500, false, (b, c) => `You are a patient maths and science tutor. ${GUARD} The attached image is a photo of a problem or example. Read it carefully, then answer in ${c.lang}: 1) the problem as you read it, 2) a detailed step-by-step solution, 3) the final answer clearly marked "Answer:". If the image is unreadable or contains no problem, say so briefly instead of guessing. ${wrap("note", c.topic)}`),
   // PLUS
   work: T("plus", 2, 2500, false, (b, c) => `You are a business assistant. ${GUARD} Language: ${c.lang}. Task type: ${oneOf(b.kind, ["email", "report", "meeting-notes", "proposal", "policy", "other"], "other")}. ${wrap("brief", c.topic)} Return a ready-to-use professional document.`),
   recommend: T("plus", 2, 2000, false, (b, c) => `You give personalised recommendations. ${GUARD} Language: ${c.lang}. Category: ${oneOf(b.category, ["books", "movies", "hobbies", "learning", "travel", "habits", "other"], "other")}. ${wrap("interests", c.topic)} Give 5 recommendations with one-line reasons. Do not claim to know current prices or availability.`),
@@ -51,8 +52,14 @@ export function buildTask(tool, body, tier, tierCfg) {
   if (!def) throw new HttpError(404, "unknown_tool");
   if (typeof body.topic === "string" && body.topic.length > tierCfg.maxInput) throw new HttpError(400, "input_too_long");
   const topic = str(body.topic, tierCfg.maxInput, { required: true });
+  let image = null;
+  if (tool === "photosolve") {
+    const d = typeof body.image === "string" ? body.image : "";
+    if (!/^[A-Za-z0-9+/=]{100,}$/.test(d) || d.length > 900000 || !d.startsWith("/9j/")) throw new HttpError(400, "invalid_image");
+    image = { mime: "image/jpeg", data: d };
+  }
   const ctx = { topic, lang: body.language === "ru" ? "Russian" : "English" };
-  return { tool, def, body, prompt: def.build(body, ctx), json: def.json, maxTokens: def.maxTokens, cost: def.cost, input: { topic: topic.slice(0, 300) } };
+  return { tool, def, body, prompt: def.build(body, ctx), json: def.json, maxTokens: def.maxTokens, cost: def.cost, image, input: { topic: topic.slice(0, 300) } };
 }
 export function shapeOutput(task, text) {
   if (!task.json) return { text: text.slice(0, 20000) };
@@ -71,7 +78,7 @@ const providers = {
     if (task.json) generationConfig.responseMimeType = "application/json";
     const r = await fetch(`${base}/v1beta/models/${model}:generateContent`, {
       method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY },
-      body: JSON.stringify({ contents: [{ parts: [{ text: task.prompt }] }], generationConfig }), signal: AbortSignal.timeout(25000),
+      body: JSON.stringify({ contents: [{ parts: [{ text: task.prompt }, ...(task.image ? [{ inlineData: { mimeType: task.image.mime, data: task.image.data } }] : [])] }], generationConfig }), signal: AbortSignal.timeout(25000),
     });
     if (!r.ok) return { status: r.status, detail: (await r.text().catch(() => "")).slice(0, 300), model };
     const d = await r.json();
@@ -83,7 +90,7 @@ const providers = {
     const model = env.OPENAI_MODEL || "gpt-4o-mini";
     const r = await fetch((env.OPENAI_BASE_URL || "https://api.openai.com/v1") + "/chat/completions", {
       method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${env.OPENAI_API_KEY}` },
-      body: JSON.stringify({ model, max_tokens: task.maxTokens, messages: [{ role: "user", content: task.prompt }], ...(task.json ? { response_format: { type: "json_object" } } : {}) }),
+      body: JSON.stringify({ model, max_tokens: task.maxTokens, messages: [{ role: "user", content: task.image ? [{ type: "text", text: task.prompt }, { type: "image_url", image_url: { url: `data:${task.image.mime};base64,${task.image.data}` } }] : task.prompt }], ...(task.json ? { response_format: { type: "json_object" } } : {}) }),
       signal: AbortSignal.timeout(25000),
     });
     if (!r.ok) return { status: r.status, detail: (await r.text().catch(() => "")).slice(0, 300), model };

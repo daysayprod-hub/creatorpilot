@@ -1,4 +1,4 @@
-import { h, t, state, api, toast, copy, download, field, select, btn, errText } from "./core.js";
+import { h, t, state, api, toast, copy, download, field, select, btn, errText, refreshMe } from "./core.js";
 
 const num = (v) => { const n = Number(String(v).replace(",", ".")); return Number.isFinite(n) ? n : NaN; };
 const fmt = (n, d = 6) => (Number.isFinite(n) ? String(Math.round(n * 10 ** d) / 10 ** d) : "—");
@@ -27,17 +27,50 @@ export function calc() {
   const inp = h("input", { placeholder: "12*(3+4)/2", inputmode: "text", autocomplete: "off" }); const res = h("div");
   const run = () => { res.replaceChildren(); try { res.append(out("= " + fmt(evalExpr(inp.value), 10))); } catch { res.append(h("div", { class: "notice bad" }, t("calc_bad"))); } };
   inp.addEventListener("keydown", (e) => e.key === "Enter" && run());
-  return box(field(t("calc_expr"), inp, t("calc_hint")), btn("=", run), res);
+  return h("div", { class: "stack" }, box(field(t("calc_expr"), inp, t("calc_hint")), btn("=", run), res), photoSolve());
+}
+// Photo of an example -> resized JPEG (<=1280px) -> /api/ai/photosolve
+function photoSolve() {
+  const file = h("input", { type: "file", accept: "image/*", hidden: true }), res = h("div"), prev = h("img", { class: "ph", alt: "", hidden: true });
+  const pick = btn(t("photo_pick"), () => file.click());
+  file.addEventListener("change", () => {
+    const f = file.files[0]; if (!f) return;
+    if (!state.me) return res.replaceChildren(h("a", { class: "btn", href: "#/login" }, t("login_required")));
+    res.replaceChildren(h("p", { class: "muted" }, t("loading")));
+    const fr = new FileReader();
+    fr.onerror = () => res.replaceChildren(h("div", { class: "notice bad" }, t("photo_bad")));
+    fr.onload = () => {
+      const img = new Image();
+      img.onerror = () => res.replaceChildren(h("div", { class: "notice bad" }, t("photo_bad")));
+      img.onload = async () => {
+        const k = Math.min(1, 1280 / Math.max(img.width, img.height)), cv = document.createElement("canvas");
+        cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
+        const cx = cv.getContext("2d"); cx.fillStyle = "#fff"; cx.fillRect(0, 0, cv.width, cv.height); cx.drawImage(img, 0, 0, cv.width, cv.height);
+        let q = 0.82, data = cv.toDataURL("image/jpeg", q).split(",")[1];
+        while (data.length > 850000 && q > 0.4) { q -= 0.12; data = cv.toDataURL("image/jpeg", q).split(",")[1]; }
+        prev.src = cv.toDataURL("image/jpeg", 0.5); prev.hidden = false;
+        try { const r = await api("POST", "/api/ai/photosolve", { topic: "photo", image: data, language: state.lang }); await refreshMe(); res.replaceChildren(h("div", { class: "notice ok solve" }, r.text), btn(t("copy"), () => copy(r.text), "btn ghost")); }
+        catch (e) { res.replaceChildren(h("div", { class: "notice bad" }, errText(e))); }
+      };
+      img.src = fr.result;
+    };
+    fr.readAsDataURL(f); file.value = "";
+  });
+  return box(h("h2", {}, t("photo_title")), h("p", { class: "muted small" }, t("photo_hint")), file, pick, prev, res);
 }
 export function percent() {
   const a = h("input", { type: "number", step: "any" }), b = h("input", { type: "number", step: "any" }), res = h("div");
   const run = () => { const x = num(a.value), y = num(b.value); res.replaceChildren(Number.isNaN(x) || Number.isNaN(y) ? h("div", { class: "notice bad" }, t("need_numbers")) : h("div", { class: "stack" }, out(`${fmt(x)}% × ${fmt(y)} = ${fmt(x * y / 100)}`), out(`${fmt(x)} / ${fmt(y)} = ${fmt(y ? x / y * 100 : NaN)}%`), out(`${fmt(y)} + ${fmt(x)}% = ${fmt(y * (1 + x / 100))}`), out(`${fmt(y)} − ${fmt(x)}% = ${fmt(y * (1 - x / 100))}`))); };
   return box(field(t("pc_a"), a), field(t("pc_b"), b), btn(t("calculate"), run), res);
 }
+// Reference rates, December 2026, taken from the sravni.ru "cash loans" table (banki.ru could not be read). Minimum rates, not offers.
+const BANKS = [["Совкомбанк", 14.9, 3000000, 60], ["Ренессанс Банк", 14.5, 2000000, 84], ["Азиатско-Тихоокеанский Банк", 15, 5000000, 84], ["Сбербанк", 17.4, 5000000, 60], ["Альфа-Банк", 17.99, 7500000, 60], ["ОТП Банк", 18.9, 3000000, 60], ["Т-Банк", 19.9, 5000000, 60], ["ВТБ", 20.5, 999999, 60], ["Русский стандарт", 24.9, 3000000, 60], ["Банк Санкт-Петербург", 26.5, 750000, 60]];
 export function loan() {
   const p = h("input", { type: "number", step: "any" }), r = h("input", { type: "number", step: "any" }), y = h("input", { type: "number", step: "any" }), res = h("div");
   const run = () => { const P = num(p.value), R = num(r.value) / 100 / 12, N = num(y.value) * 12; if (!(P > 0) || !(N > 0) || !(R >= 0)) return res.replaceChildren(h("div", { class: "notice bad" }, t("need_numbers"))); const m = R === 0 ? P / N : P * R / (1 - Math.pow(1 + R, -N)); res.replaceChildren(h("div", { class: "stack" }, out(`${t("loan_month")}: ${fmt(m, 2)}`), out(`${t("loan_total")}: ${fmt(m * N, 2)}`), out(`${t("loan_interest")}: ${fmt(m * N - P, 2)}`))); };
-  return box(field(t("loan_amount"), p), field(t("loan_rate"), r), field(t("loan_years"), y), btn(t("calculate"), run), res, h("p", { class: "muted small" }, t("loan_note")));
+  const bankCards = BANKS.map(([name, rate, max, months]) => h("div", { class: "bank" }, h("div", { class: "bn" }, h("b", {}, name), h("span", { class: "muted small" }, `${t("bank_up_to")} ${max.toLocaleString(state.lang === "ru" ? "ru-RU" : "en-GB")} ₽, ${t("bank_up_to")} ${months} ${t("bank_mo")}`)), h("div", { class: "br" }, h("b", {}, t("bank_from", String(rate).replace(".", state.lang === "ru" ? "," : "."))), btn(t("bank_use"), () => { r.value = rate; if (!y.value) y.value = Math.min(5, months / 12); run(); }, "btn sm"))));
+  return h("div", { class: "stack" }, box(field(t("loan_amount"), p), field(t("loan_rate"), r), field(t("loan_years"), y), btn(t("calculate"), run), res, h("p", { class: "muted small" }, t("loan_note"))),
+    box(h("h2", {}, t("banks_title")), h("div", { class: "banks" }, bankCards), h("p", { class: "muted small" }, t("banks_note"))));
 }
 export function bmi() {
   const w = h("input", { type: "number", step: "any" }), hh = h("input", { type: "number", step: "any" }), res = h("div");

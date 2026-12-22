@@ -372,3 +372,15 @@ test("body size and malformed JSON are rejected cleanly", async () => {
   assert.equal((await c.call("POST", "/api/ai/assistant", { topic: "x".repeat(60000) })).status, 413);
   assert.equal((await c.call("GET", "/api/nope")).status, 404);
 });
+
+test("photosolve: validates image, sends inlineData, costs 3 credits, failure refunds", async () => {
+  const { c } = await newUser(); calls.gemini.length = 0;
+  const bad = await c.call("POST", "/api/ai/photosolve", { topic: "photo", image: "notanimage" }); assert.equal(bad.status, 400);
+  const png = await c.call("POST", "/api/ai/photosolve", { topic: "photo", image: "iVBOR" + "A".repeat(200) }); assert.equal(png.status, 400);
+  const img = "/9j/" + "A".repeat(400);
+  const ok = await c.call("POST", "/api/ai/photosolve", { topic: "photo", image: img, language: "ru" });
+  assert.equal(ok.status, 200, JSON.stringify(ok.json)); assert.equal(ok.json.usage.credits_used, 3);
+  const parts = calls.gemini.at(-1).body.contents[0].parts; assert.equal(parts[1].inlineData.mimeType, "image/jpeg"); assert.equal(parts[1].inlineData.data, img);
+  const fail = await c.call("POST", "/api/ai/photosolve", { topic: "FORCE_FAIL", image: img }); assert.ok(fail.status >= 500);
+  const me = await c.call("GET", "/api/me"); assert.equal(me.json.usage.credits_used, 3);
+});

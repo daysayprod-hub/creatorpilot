@@ -280,7 +280,7 @@ async function route(request, env, url) {
     if (!def) throw new HttpError(404, "unknown_tool");
     if (!tierAtLeast(tier, def.min)) throw new HttpError(403, "plan_required");
     if (requireVerified(env) && !user.email_verified) throw new HttpError(403, "email_unverified");
-    const body = await readJson(request, 20000);
+    const body = await readJson(request, m[1] === "photosolve" ? 1000000 : 20000);
     const task = buildTask(m[1], body, tier, TIERS[tier]);
     const rl = await rateLimit(env, `ai:${user.id}`, 10, 60);
     if (!rl.ok) { await logSecurity(env, "ai_rate_limited", { ip, userId: user.id }); return err(429, "rate_limited", { "Retry-After": String(rl.retryAfter) }); }

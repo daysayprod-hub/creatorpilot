@@ -122,3 +122,7 @@ input::placeholder,textarea::placeholder{color:var(--muted);-webkit-text-fill-co
 .clock{font-size:.78rem;color:var(--muted);margin:0 0 8px}
 .flame{font-size:1.4rem;display:inline-flex;align-items:center;gap:4px;color:#ff7a1a}.flame.grey{color:#9aa0a6;filter:grayscale(1)}
 .item.col{flex-direction:column;align-items:stretch}
+.solve{white-space:pre-wrap;word-break:break-word}.ph{max-width:100%;max-height:200px;border-radius:12px;object-fit:contain}
+.banks{display:grid;gap:8px}.bank{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--card2)}
+.bank .bn{display:grid;gap:2px}.bank .br{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end}.bank .br b{color:#1fa35a;white-space:nowrap}
+@media(max-width:520px){.bank{flex-direction:column;align-items:stretch}.bank .br{justify-content:space-between}}
