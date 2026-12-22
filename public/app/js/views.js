@@ -1,4 +1,5 @@
 import * as NF from "./notify.js";
+import { phoneArt } from "./art.js";
 import { icon, h, t, hasKey, state, api, toast, copy, download, errText, btn, field, select, busy, tier, tierOk, TIER_ORDER, fmtDate, go, refreshMe, ls } from "./core.js";
 
 const box = (...k) => h("div", { class: "card stack" }, ...k);
@@ -184,7 +185,8 @@ export function authForm(mode) {
   const email = h("input", { type: "email", autocomplete: "email", required: true }), pw = h("input", { type: "password", autocomplete: mode === "login" ? "current-password" : "new-password", minlength: "10" });
   const terms = h("input", { type: "checkbox" }), msg = h("div"), holder = h("div"); const tok = mode === "register" ? turnstile(holder) : { v: "" };
   const submit = btn(t(mode), null); submit.type = "submit";
-  const form = h("form", { class: "card stack", novalidate: true }, h("h2", {}, t(mode)), field(t("email"), email), field(t("password"), pw, mode === "register" ? t("pw_rule") : null),
+  const tabs = h("div", { class: "tabs2", role: "tablist" }, h("a", { href: "#/login", class: mode === "login" ? "on" : "", role: "tab" }, t("login")), h("a", { href: "#/register", class: mode === "register" ? "on" : "", role: "tab" }, t("register")));
+  const form = h("form", { class: "stack", novalidate: true }, h("h2", {}, t("auth_sub_" + mode)), field(t("email"), email), field(t("password"), pw, mode === "register" ? t("pw_rule") : null),
     mode === "register" ? h("label", { class: "row" }, terms, h("span", { class: "small" }, t("accept_terms_a"), " ", h("a", { href: "/terms.html", target: "_blank", rel: "noopener" }, t("terms")), " ", t("and"), " ", h("a", { href: "/privacy.html", target: "_blank", rel: "noopener" }, t("privacy")))) : null, holder, msg, submit,
     h("p", { class: "small" }, mode === "login" ? [h("a", { href: "#/register" }, t("no_account")), " · ", h("a", { href: "#/forgot" }, t("forgot"))] : h("a", { href: "#/login" }, t("have_account"))));
   form.addEventListener("submit", busy(submit, async (e) => {
@@ -192,7 +194,7 @@ export function authForm(mode) {
     try { const body = { email: email.value, password: pw.value }; if (mode === "register") Object.assign(body, { accept_terms: terms.checked, lang: state.lang, turnstile: tok.v }); await api("POST", "/api/auth/" + mode, body); await refreshMe(); go("/"); }
     catch (er) { msg.append(h("div", { class: "notice bad" }, errText(er))); }
   }));
-  return form;
+  return h("div", { class: "auth-wrap" }, phoneArt(), h("div", { class: "auth card" }, tabs, form));
 }
 export function forgot() {
   if (!state.cfg.features.mail) return h("div", { class: "notice warn" }, t("mail_unavailable"));

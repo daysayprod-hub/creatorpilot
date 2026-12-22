@@ -1,4 +1,5 @@
 import { icon, hasIcon, h, t, hasKey, state, api, ls, setLang, LANGS, go, refreshMe, tier, tierOk, btn, toast, errText } from "./core.js";
+import { phoneArt, storeButtons } from "./art.js";
 import * as T from "./tools.js";
 import * as G from "./games.js";
 import * as V from "./views.js";
@@ -63,7 +64,9 @@ function searchIn(after) {
 // ---- Pages ----
 function home() {
   const feat = REG.filter((x) => ["assistant", "write", "qr", "calc", "quiz", "todo", "resume", "story"].includes(x.id));
-  return h("div", {}, h("div", { class: "hero" }, h("h1", {}, "LifeHub"), h("p", {}, t("slogan")), h("p", {}, t("hero_text")), h("div", { class: "row" }, state.me ? h("a", { class: "btn light", href: "#/t/assistant" }, t("ask_ai")) : h("a", { class: "btn light", href: "#/register" }, t("get_started")), h("a", { class: "btn ghost", href: "#/c/tools" }, t("free_tools")))),
+  const hero = h("div", { class: "land" }, h("div", { class: "land-txt" }, h("span", { class: "eyebrow" }, "LifeHub"), h("h1", {}, t("land_title")), h("p", {}, t("slogan")), h("p", { class: "dim" }, t("hero_text")),
+    h("div", { class: "row" }, state.me ? h("a", { class: "btn light", href: "#/t/assistant" }, t("ask_ai")) : [h("a", { class: "btn light", href: "#/register" }, t("register")), h("a", { class: "btn ghost-l", href: "#/login" }, t("login"))], h("a", { class: "btn ghost-l", href: "#/c/tools" }, t("free_tools"))), storeButtons()), phoneArt());
+  return h("div", {}, hero,
     h("h2", { class: "sec" }, t("categories")), h("div", { class: "grid" }, CATS.map(([id, cn]) => h("a", { class: "card", href: "#/c/" + id }, h("div", { class: "big" }, icon(cn, 28)), h("h3", {}, t("cat_" + id)), h("p", { class: "muted small" }, t("catdesc_" + id))))),
     h("h2", { class: "sec" }, t("popular")), h("div", { class: "grid" }, feat.map(toolCard)), partner() ? h("div", { class: "sec" }, partner()) : null);
 }
@@ -111,7 +114,7 @@ function dashboard() {
   const kpi = (label, val, main) => h("div", { class: "kpi" + (main ? " main" : "") }, h("span", {}, label), h("b", {}, String(val)));
   const bar = h("div", { class: "bar" }, h("i")); bar.firstChild.style.width = Math.min(100, Math.round(u.credits_used / L.credits * 100)) + "%";
   const feat = REG.filter((x) => ["assistant", "write", "calc", "quiz", "todo", "resume"].includes(x.id));
-  return h("div", { class: "stack" }, h("h1", {}, t("dashboard")), h("div", { class: "kpis" }, kpi(t("dash_credits_left"), left, true), kpi(t("dash_plan"), me.effectiveTier.toUpperCase()), kpi(t("dash_used"), u.credits_used + " / " + L.credits), kpi(t("dash_bonus"), u.bonus_credits), kpi(t("dash_points"), me.user.points || 0), kpi(t("dash_limit_input"), L.maxInput), kpi(t("dash_limit_docs"), L.maxDocs)),
+  return h("div", { class: "stack" }, h("h1", {}, t("dashboard")), h("div", { class: "land mini" }, h("div", { class: "land-txt" }, h("h3", {}, t("land_title")), storeButtons()), phoneArt()), h("div", { class: "kpis" }, kpi(t("dash_credits_left"), left, true), kpi(t("dash_plan"), me.effectiveTier.toUpperCase()), kpi(t("dash_used"), u.credits_used + " / " + L.credits), kpi(t("dash_bonus"), u.bonus_credits), kpi(t("dash_points"), me.user.points || 0), kpi(t("dash_limit_input"), L.maxInput), kpi(t("dash_limit_docs"), L.maxDocs)),
     h("div", { class: "card stack" }, h("h3", {}, t("dash_usage")), bar), h("h2", { class: "sec" }, t("dash_quick")), h("div", { class: "grid" }, feat.map(toolCard)));
 }
 function drawer() {

@@ -21,7 +21,7 @@ const RAWKEY = /\b(tool|desc|ph|topic|f|o|e|u|com|lb|dt|cat|catdesc|feat|game|tc
   const txt = () => page.locator("body").innerText();
 
   await page.goto(BASE + "/app/?l=en"); await page.waitForSelector(".layout");
-  check("home renders hero and 8 categories", (await page.locator(".hero h1").innerText()) === "LifeHub" && (await page.locator(".page .grid").first().locator("a.card").count()) === 8);
+  check("home renders hero and 8 categories", (await page.locator(".land .eyebrow").innerText()) === "LifeHub" && (await page.locator(".page .grid").first().locator("a.card").count()) === 8);
   check("root / points to the app, not old CreatorPilot", !(await (await page.request.get(BASE + "/")).text()).includes("CreatorPilot"));
   check("no 'CreatorPilot' visible anywhere in app", !(await txt()).includes("CreatorPilot"));
 
@@ -72,7 +72,7 @@ const RAWKEY = /\b(tool|desc|ph|topic|f|o|e|u|com|lb|dt|cat|catdesc|feat|game|tc
   await page.fill("input[type=email]", email); await page.fill("input[type=password]", "correct-horse-battery");
   await page.click("button[type=submit]"); await page.waitForSelector(".notice.bad");
   check("register without terms refused with message", (await page.locator(".notice.bad").innerText()).length > 0);
-  await page.check("input[type=checkbox]"); await page.click("button[type=submit]"); await page.waitForSelector(".hero");
+  await page.check("input[type=checkbox]"); await page.click("button[type=submit]"); await page.waitForSelector(".land");
   check("registered, landed on home", (await page.evaluate(() => location.hash)) === "#/");
 
   await go("/t/assistant"); await page.fill("textarea", "Explain photosynthesis"); await page.click("button.btn:has-text('Generate')"); await page.waitForSelector(".md");
