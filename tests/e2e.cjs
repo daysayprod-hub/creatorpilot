@@ -109,8 +109,8 @@ const RAWKEY = /\b(tool|desc|ph|topic|f|o|e|u|com|lb|dt|cat|catdesc|feat|game|tc
   check("community post stored and shown as text only", (await page.locator(".pbody").first().innerText()).includes("<img") && (await page.locator(".pbody img").count()) === 0 && dialogs.length === 0);
   await page.click("button.like"); await page.waitForSelector("button.liked"); check("like works", true);
 
-  await go("/pricing"); check("pricing shows 3 plans + credits", (await page.locator(".plan").count()) === 3 && /€5/.test(await txt()) && /€15/.test(await txt()));
-  await page.check(".notice input[type=checkbox]"); await page.click("button:has-text('Upgrade') >> nth=0"); await page.waitForURL(/checkout\.stripe\.test/); check("checkout redirects to Stripe (mock)", true);
+  await go("/pricing"); check("pricing: 3 plans, ruble prices only, no euro", (await page.locator(".plan").count()) === 3 && /490 ₽/.test(await txt()) && !/€/.test(await page.locator(".plans").textContent()) && (await page.locator(".plan button:has-text('Upgrade')").count()) === 0);
+
   await go("/account"); check("account shows subscription, payments, data sections", /Subscription/.test(await txt()) && /Payment history/.test(await txt()) && /Export my data/.test(await txt()));
   check("account has reminders toggle", await page.isVisible("button:has-text('Turn on reminders')"));
   const lg = await page.evaluate(async () => {
