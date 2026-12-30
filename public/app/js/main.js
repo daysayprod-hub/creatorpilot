@@ -101,6 +101,7 @@ function page(parts) {
     case "account": return wrapPage(t("account"), V.account());
     case "pricing": return wrapPage(t("pricing"), V.pricing());
     case "enterprise": return wrapPage(null, V.enterprise());
+    case "support": return wrapPage(null, V.support());
     case "community": return wrapPage(t("cat_community"), V.community(b));
     case "u": return wrapPage(null, V.profile(b || ""));
     case "leaderboard": return wrapPage(t("leaderboard"), V.leaderboard(b));
@@ -127,7 +128,7 @@ function drawer() {
   const who = state.me ? h("div", { class: "who" }, h("span", { class: "av" }, "account"), h("div", {}, h("b", {}, state.me.user.username || state.me.user.email), h("div", { class: "muted small" }, state.me.effectiveTier.toUpperCase()))) : h("div", { class: "who" }, h("span", { class: "av" }, "account"), h("a", { class: "btn sm", href: "#/login", onclick: close }, t("login")));
   const panel = h("div", { class: "panel", role: "dialog", "aria-modal": "true", "aria-label": t("menu") }, who,
     h("div", { class: "dsearch" }, searchIn(close)), h("nav", { class: "nav" }, lnk("#/", "home", t("home")), lnk("#/dashboard", "dashboard", t("dashboard")), CATS.map(([id, ic]) => lnk("#/c/" + id, ic, t("cat_" + id))), lnk("#/pricing", "pricing", t("pricing")), lnk("#/account", "account", state.me ? t("account") : t("login"))),
-    h("div", { class: "links" }, h("a", { href: "/impressum.html" }, t("impressum")), h("a", { href: "/privacy.html" }, t("privacy")), h("a", { href: "/terms.html" }, t("terms")), h("a", { href: "/offer.html" }, t("offer")), h("a", { href: "/payment.html" }, t("payment_info")), h("a", { href: "#/enterprise", onclick: close }, t("enterprise"))),
+    h("div", { class: "links" }, h("a", { href: "/impressum.html" }, t("impressum")), h("a", { href: "/privacy.html" }, t("privacy")), h("a", { href: "/terms.html" }, t("terms")), h("a", { href: "/offer.html" }, t("offer")), h("a", { href: "/payment.html" }, t("payment_info")), h("a", { href: "#/enterprise", onclick: close }, t("enterprise")), h("a", { href: "#/support", onclick: close }, t("support"))),
     h("div", { class: "foot" }, themeBtn, langSel, h("button", { class: "icon-btn", type: "button", onclick: close, "aria-label": t("close") }, icon("close", 20))));
   const el = h("div", { class: "drawer", "data-d": "1" }, panel, h("div", { class: "shade", onclick: close }));
   el.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
@@ -152,7 +153,7 @@ function shell(parts) {
   const top = h("header", { class: "top" }, h("a", { class: "mbrand", href: "#/" }, h("span", { class: "logo" }, "L"), h("span", {}, "LifeHub")), sbox, statBar(), sbtn, langSel, themeBtn, state.me ? h("a", { class: "icon-btn tl", href: "#/account" }, icon("account", 16), " ", (state.me.user.username || state.me.effectiveTier.toUpperCase())) : h("a", { class: "btn tl", href: "#/login" }, t("login")));
   const menuBtn = h("button", { type: "button", onclick: drawer }, h("span", { class: "ic", "aria-hidden": "true" }, icon("menu", 22)), h("span", {}, t("menu")));
   const bottom = h("nav", { class: "bottom", "aria-label": "Primary" }, menuBtn, link("#/dashboard", "dashboard", t("dashboard"), "dashboard"), link("#/c/ai", "ai", t("nav_ai"), "ai"), link("#/c/tools", "tools", t("nav_tools"), "tools"), link("#/account", "account", state.me ? t("nav_account") : t("nav_login"), "account"));
-  const footer = h("footer", { class: "footer" }, h("span", {}, "© LifeHub"), h("a", { href: "/impressum.html" }, t("impressum")), h("a", { href: "/privacy.html" }, t("privacy")), h("a", { href: "/terms.html" }, t("terms")), h("a", { href: "/cancellation.html" }, t("cancellation")), h("a", { href: "/offer.html" }, t("offer")), h("a", { href: "/payment.html" }, t("payment_info")), h("a", { href: "#/enterprise" }, t("enterprise")));
+  const footer = h("footer", { class: "footer" }, h("span", {}, "© LifeHub"), h("a", { href: "#/support" }, t("support")), h("a", { href: "/impressum.html" }, t("impressum")), h("a", { href: "/privacy.html" }, t("privacy")), h("a", { href: "/terms.html" }, t("terms")), h("a", { href: "/cancellation.html" }, t("cancellation")), h("a", { href: "/offer.html" }, t("offer")), h("a", { href: "/payment.html" }, t("payment_info")), h("a", { href: "#/enterprise" }, t("enterprise")));
   return h("div", { class: "layout" }, side, h("div", { class: "main" }, top, h("main", { class: "page" }, page(parts), footer)), bottom);
 }
 

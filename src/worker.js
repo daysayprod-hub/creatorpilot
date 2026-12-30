@@ -154,6 +154,15 @@ async function route(request, env, url) {
       .bind(randomId(), str(b.name, 100, { required: true }), validateEmail(b.email), str(b.company, 150, { required: true }), str(b.team_size, 30) || null, str(b.message, 1500) || null, ip, now()).run();
     return json({ ok: true }, 201);
   }
+  if (path === "/api/support" && method === "POST") {
+    const b = await readJson(request);
+    if (!(await rateLimit(env, `support:${ip}`, 5, 3600)).ok) return err(429, "rate_limited");
+    if (!(await verifyTurnstile(env, b.turnstile, ip))) throw new HttpError(400, "bot_check_failed");
+    const u = await getUser(env, request);
+    await env.DB.prepare("INSERT INTO support_messages(id,user_id,email,message,created_at) VALUES(?,?,?,?,?)")
+      .bind(randomId(), u?.id ?? null, validateEmail(b.email), str(b.message, 2000, { required: true }), now()).run();
+    return json({ ok: true }, 201);
+  }
   if (path === "/api/auth/register" && method === "POST") {
     const body = await readJson(request);
     if (!(await rateLimit(env, `reg:h:${ip}`, 5, 3600)).ok || !(await rateLimit(env, `reg:d:${ip}`, 15, 86400)).ok) {
@@ -263,6 +272,7 @@ async function route(request, env, url) {
     return json({
       account: { email: user.email, username: user.username, bio: user.bio, interests: user.interests, lang: user.lang, tier: user.tier, points: user.points, created_at: user.created_at },
       generations: await q("SELECT id,tool,input,output,created_at FROM generations WHERE user_id=?"),
+      support_messages: await q("SELECT email,message,created_at FROM support_messages WHERE user_id=?"),
       items: await q("SELECT id,kind,title,note,done,due,data,created_at FROM items WHERE user_id=?"),
       scores: await q("SELECT game,score,created_at FROM scores WHERE user_id=?"),
       achievements: await q("SELECT code,at FROM achievements WHERE user_id=?"),
@@ -309,6 +319,12 @@ async function route(request, env, url) {
     return json({ id, ...out, usage: await getUsage(env, user.id) });
   }
   if (path === "/api/admin/stats" && method === "GET") return adminStats(env, user);
+  if (path.startsWith("/api/admin/support")) {
+    if (!user.is_admin) throw new HttpError(403, "forbidden");
+    if (path === "/api/admin/support" && method === "GET") return json({ items: (await env.DB.prepare("SELECT id,email,message,done,created_at FROM support_messages ORDER BY done, created_at DESC LIMIT 100").all()).results });
+    const d = path.match(/^\/api\/admin\/support\/([0-9a-f]{32})\/done$/);
+    if (d && method === "POST") { await env.DB.prepare("UPDATE support_messages SET done=1 WHERE id=?").bind(d[1]).run(); return json({ ok: true }); }
+  }
   if (path === "/api/history" && method === "GET") {
     const rows = await env.DB.prepare("SELECT id,tool,input,output,created_at FROM generations WHERE user_id=? ORDER BY created_at DESC, rowid DESC LIMIT 100").bind(user.id).all();
     return json({ items: rows.results.map((r) => ({ ...r, input: JSON.parse(r.input), output: JSON.parse(r.output) })) });

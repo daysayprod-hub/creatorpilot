@@ -373,6 +373,18 @@ test("body size and malformed JSON are rejected cleanly", async () => {
   assert.equal((await c.call("GET", "/api/nope")).status, 404);
 });
 
+test("support: anyone can write, only admin reads and closes", async () => {
+  const u = await newUser(), a = await newUser();
+  assert.equal((await client().call("POST", "/api/support", { email: "bad", message: "x" })).status, 400);
+  assert.equal((await u.c.call("POST", "/api/support", { email: "h@example.com", message: "help me" })).status, 201);
+  assert.equal((await u.c.call("GET", "/api/admin/support")).status, 403);
+  sql(`UPDATE users SET is_admin=1 WHERE id='${a.id}'`);
+  const m = (await a.c.call("GET", "/api/admin/support")).json.items.find((x) => x.message === "help me");
+  assert.ok(m && !m.done);
+  assert.equal((await a.c.call("POST", `/api/admin/support/${m.id}/done`, {})).status, 200);
+  assert.equal((await u.c.call("GET", "/api/me/export")).json.support_messages.length, 1);
+});
+
 test("photosolve: validates image, sends inlineData, costs 3 credits, failure refunds", async () => {
   const { c } = await newUser(); calls.gemini.length = 0;
   const bad = await c.call("POST", "/api/ai/photosolve", { topic: "photo", image: "notanimage" }); assert.equal(bad.status, 400);

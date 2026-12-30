@@ -203,7 +203,7 @@ export function adminStats() {
     const kp = (l, v) => h("div", { class: "kpi" }, h("span", {}, l), h("b", {}, String(v)));
     const row = (k) => { const max = Math.max(1, ...d.series[k]); return h("div", { class: "card stack" }, h("div", { class: "row between" }, h("b", {}, t("st_" + k)), h("b", {}, String(d.totals30[k]))), h("div", { class: "spark", role: "img", "aria-label": t("st_" + k) }, d.series[k].map((n, i) => { const b = h("i", { title: d.days[i] + ": " + n }); b.style.height = Math.max(2, Math.round((n / max) * 100)) + "%"; return b; }))); };
     root.append(h("div", { class: "kpis" }, kp(t("st_users"), d.live.users), kp(t("st_active_plus"), d.live.plus), kp(t("st_active_pro"), d.live.pro), kp(t("st_gens"), d.live.generations)), h("h2", {}, t("st_30")), ["visit", "signup", "sub_plus", "sub_pro", "credits"].map(row), h("p", { class: "muted small" }, t("st_note") + (d.tracking_since ? " " + d.tracking_since : "")));
-  }).catch((e) => root.append(h("div", { class: "notice bad" }, errText(e))));
+  }).catch((e) => root.append(h("div", { class: "notice bad" }, errText(e)))).finally(() => root.append(supportInbox()));
   return root;
 }
 export function forgot() {
@@ -250,6 +250,21 @@ export function pricing() {
   })();
   return h("div", { class: "stack" }, consentBox, (!cfg.billingEnabled && !YK) ? h("div", { class: "notice warn" }, t("billing_unavailable")) : YK ? null : h("div", { class: "notice" }, t("test_mode_note")), h("div", { class: "plans" }, ["free", "plus", "pro"].map(planCard)), credits, rub, h("div", { class: "card stack" }, h("h3", {}, t("enterprise")), h("p", { class: "muted" }, t("enterprise_desc")), h("a", { class: "btn ghost", href: "#/enterprise" }, t("contact_sales"))), h("p", { class: "muted small" }, t("vat_note")));
 }
+export function support() {
+  const email = h("input", { type: "email", maxlength: "254", value: state.me?.user?.email || "" }), msg = h("textarea", { maxlength: "2000" });
+  const res = h("div"), holder = h("div"), tok = turnstile(holder); const b = btn(t("send"), null);
+  b.addEventListener("click", busy(b, async () => { try { await api("POST", "/api/support", { email: email.value, message: msg.value, turnstile: tok.v }); msg.value = ""; res.replaceChildren(h("div", { class: "notice ok" }, t("support_sent"))); } catch (e) { res.replaceChildren(h("div", { class: "notice bad" }, errText(e))); } }));
+  return box(h("h2", {}, t("support")), h("p", { class: "muted" }, t("support_desc")), field(t("email"), email), field(t("message"), msg), holder, b, res,
+    h("p", { class: "muted small" }, t("support_mail") + " ", h("a", { href: "mailto:daysayprod@gmail.com" }, "daysayprod@gmail.com"), ". ", h("a", { href: "/privacy.html" }, t("privacy"))));
+}
+function supportInbox() {
+  const list = h("div", { class: "stack" });
+  const load = () => api("GET", "/api/admin/support").then(({ items }) => list.replaceChildren(items.length ? items.map((m) => h("div", { class: "card stack" },
+    h("div", { class: "row between" }, h("a", { href: "mailto:" + encodeURIComponent(m.email).replace("%40", "@") }, m.email), h("span", { class: "muted small" }, fmtDate(m.created_at))),
+    h("p", { class: "pbody" }, m.message),
+    m.done ? h("span", { class: "badge" }, t("support_done")) : btn(t("support_mark"), async () => { try { await api("POST", `/api/admin/support/${m.id}/done`, {}); load(); } catch (e) { toast(errText(e)); } }, "btn ghost sm"))) : h("p", { class: "muted" }, t("empty")))).catch((e) => list.replaceChildren(h("div", { class: "notice bad" }, errText(e))));
+  load(); return h("div", { class: "stack" }, h("h2", {}, t("support_inbox")), list);
+}
 export function enterprise() {
   const f = { name: h("input", { maxlength: "100" }), email: h("input", { type: "email" }), company: h("input", { maxlength: "150" }), size: h("input", { maxlength: "30" }), msg: h("textarea", { maxlength: "1500" }) }; const res = h("div"), holder = h("div"), tok = turnstile(holder); const b = btn(t("send"), null);
   b.addEventListener("click", busy(b, async () => { try { await api("POST", "/api/leads", { name: f.name.value, email: f.email.value, company: f.company.value, team_size: f.size.value, message: f.msg.value, turnstile: tok.v }); res.replaceChildren(h("div", { class: "notice ok" }, t("lead_sent"))); } catch (e) { res.replaceChildren(h("div", { class: "notice bad" }, errText(e))); } }));
@@ -278,5 +293,6 @@ export function account() {
   nBtn.addEventListener("click", async () => { await NF.setOn(!NF.isOn()); nPaint(); }); nPaint();
   const notif = h("div", { class: "card stack" }, h("h2", {}, icon("bell"), " ", t("notifications")), nState, nBtn);
   const adm = u.is_admin ? h("div", { class: "card stack" }, h("h2", {}, icon("dashboard"), " ", t("admin_stats")), h("a", { class: "btn", href: "#/admin" }, t("admin_open"))) : null;
-  root.append(sub, notif, adm, inv, prof, hist, sec, data, btn(t("logout"), async () => { await api("POST", "/api/auth/logout", {}); state.me = null; go("/"); location.reload(); }, "btn ghost")); return root;
+  const help = h("a", { class: "btn ghost", href: "#/support" }, t("support"));
+  root.append(sub, help, notif, adm, inv, prof, hist, sec, data, btn(t("logout"), async () => { await api("POST", "/api/auth/logout", {}); state.me = null; go("/"); location.reload(); }, "btn ghost")); return root;
 }

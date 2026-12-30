@@ -174,6 +174,7 @@ const RAWKEY = /\b(tool|desc|ph|topic|f|o|e|u|com|lb|dt|cat|catdesc|feat|game|tc
   await page.mouse.move(bb.x + 20, bb.y + 20); await page.mouse.down(); await page.mouse.move(bb.x + bb.width - 20, bb.y + 120); await page.mouse.up();
   await page.click("button:has-text('Solve')"); await page.waitForSelector(".md:has-text('SCENE 1')"); check("photo solved (mock)", true);
   await page.screenshot({ path: "/tmp/claude-0/-home-claude/b9e07d08-23a0-5b6b-ab80-42d45ecdeffd/scratchpad/photo.png", fullPage: true });
+  await go("/support"); await page.fill("input[type=email]", "h@example.com"); await page.fill("textarea", "Помогите"); await page.click("button.btn:has-text('Send')"); await page.waitForSelector(".notice.ok"); check("support message sent", true);
   check("no alert/confirm dialogs fired", dialogs.length === 0, dialogs.join(","));
   await browser.close(); mock.close();
   const failed = results.filter((r) => !r[1]);
