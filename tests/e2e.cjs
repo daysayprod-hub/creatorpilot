@@ -36,9 +36,9 @@ const RAWKEY = /\b(tool|desc|ph|topic|f|o|e|u|com|lb|dt|cat|catdesc|feat|game|tc
   await page.fill("textarea", "https://example.com"); await page.waitForTimeout(150);
   check("QR code is drawn", (await page.locator("canvas").evaluate((c) => c.width)) > 100);
 
-  await go("/t/calc"); await page.fill(".card input", "12*(3+4)/2"); await page.keyboard.press("Enter");
+  await go("/t/calc"); await page.fill(".card input[autocomplete=off]", "12*(3+4)/2"); await page.keyboard.press("Enter");
   check("calculator computes 42", (await txt()).includes("= 42"));
-  await page.fill(".card input", "alert(1)"); await page.keyboard.press("Enter");
+  await page.fill(".card input[autocomplete=off]", "alert(1)"); await page.keyboard.press("Enter");
   check("calculator rejects code (no eval)", (await page.locator(".notice.bad").count()) === 1 && dialogs.length === 0);
   await go("/t/password"); check("password generator makes 16 chars", (await page.locator(".out").first().innerText()).length === 16);
   await go("/t/units"); await page.waitForSelector("select");
@@ -165,7 +165,15 @@ const RAWKEY = /\b(tool|desc|ph|topic|f|o|e|u|com|lb|dt|cat|catdesc|feat|game|tc
   const ah = (await get("/app/")).headers(); check("app has security headers (CSP, nosniff, frame deny, HSTS)", ah["x-content-type-options"] === "nosniff" && ah["x-frame-options"] === "DENY" && !!ah["strict-transport-security"] && /script-src 'self'/.test(ah["content-security-policy"]));
   check("no CSP violations or page errors", !problems.length, problems.slice(0, 3).join(" | "));
   await go("/t/loan"); check("loan shows banks and applies rate", (await page.locator(".bank").count()) >= 10); await page.click(".bank button >> nth=0"); check("bank rate fills field", (await page.locator("input[type=number]").nth(1).inputValue()) === "14.9");
-  await go("/t/calc"); check("calculator has photo solver", await page.isVisible("button:has-text('Take or choose a photo')"));
+  await go("/t/calc"); check("calculator has photo solver", await page.isVisible("button:has-text('Camera')"));
+  const png = await page.evaluate(() => { const c = document.createElement("canvas"); c.width = 600; c.height = 400; const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, 600, 400); x.fillStyle = "#000"; x.font = "60px serif"; x.fillText("2x + 3 = 11", 100, 200); return c.toDataURL("image/png").split(",")[1]; });
+  await page.locator("input[type=file]").nth(1).setInputFiles({ name: "a.png", mimeType: "image/png", buffer: Buffer.from(png, "base64") });
+  await page.waitForSelector("canvas.crop", { state: "visible" });
+  await page.click("button:has-text('Rotate')"); check("photo rotates", (await page.$eval("canvas.crop", (c) => c.width)) === 400);
+  const bb = await page.locator("canvas.crop").boundingBox();
+  await page.mouse.move(bb.x + 20, bb.y + 20); await page.mouse.down(); await page.mouse.move(bb.x + bb.width - 20, bb.y + 120); await page.mouse.up();
+  await page.click("button:has-text('Solve')"); await page.waitForSelector(".md:has-text('SCENE 1')"); check("photo solved (mock)", true);
+  await page.screenshot({ path: "/tmp/claude-0/-home-claude/b9e07d08-23a0-5b6b-ab80-42d45ecdeffd/scratchpad/photo.png", fullPage: true });
   check("no alert/confirm dialogs fired", dialogs.length === 0, dialogs.join(","));
   await browser.close(); mock.close();
   const failed = results.filter((r) => !r[1]);

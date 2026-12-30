@@ -29,7 +29,7 @@ export const TOOLS = {
     (p) => ({ hashtags: list(p, "hashtags", 15, (h) => { const x = cut(h, 60).replace(/\s+/g, ""); return /^#\S+$/.test(x) && x; }) })),
   script: T("free", 2, 3500, false, (b, c) => `You write short video scripts. ${GUARD} Language: ${c.lang}. Platform: ${oneOf(b.platform, PLATFORMS, "TikTok")}. Length about ${int(b.duration, 15, 60, 45)} seconds. Tone: ${oneOf(b.tone, TONES, "friendly")}. Strong hook in 2 seconds, scene cues, call to action. ${wrap("topic", c.topic)}`),
   proofread: T("free", 1, 2500, false, (b, c) => `You are a meticulous proofreader. ${GUARD} Language of the text is the language of the input. Return the corrected text, then a short bullet list of the main corrections. ${wrap("text", c.topic)}`),
-  photosolve: T("free", 3, 3500, false, (b, c) => `You are a patient maths and science tutor. ${GUARD} The attached image is a photo of a problem or example. Read it carefully, then answer in ${c.lang}: 1) the problem as you read it, 2) a detailed step-by-step solution, 3) the final answer clearly marked "Answer:". If the image is unreadable or contains no problem, say so briefly instead of guessing. ${wrap("note", c.topic)}`),
+  photosolve: T("free", 3, 3500, false, (b, c) => `You are a patient maths and science tutor. ${GUARD} The attached image is a photo of a problem or example. Read it carefully, then answer in ${c.lang}: 1) the problem as you read it, 2) a detailed step-by-step solution, 3) last, the final answer on its own line starting with "Answer:" (in Russian: "Ответ:"). Write maths in plain text with symbols such as × ÷ √ ² — never LaTeX or $ signs. Check the calculations before answering. If the image is unreadable or contains no problem, say so briefly instead of guessing. ${wrap("note", c.topic)}`),
   // PLUS
   work: T("plus", 2, 2500, false, (b, c) => `You are a business assistant. ${GUARD} Language: ${c.lang}. Task type: ${oneOf(b.kind, ["email", "report", "meeting-notes", "proposal", "policy", "other"], "other")}. ${wrap("brief", c.topic)} Return a ready-to-use professional document.`),
   recommend: T("plus", 2, 2000, false, (b, c) => `You give personalised recommendations. ${GUARD} Language: ${c.lang}. Category: ${oneOf(b.category, ["books", "movies", "hobbies", "learning", "travel", "habits", "other"], "other")}. ${wrap("interests", c.topic)} Give 5 recommendations with one-line reasons. Do not claim to know current prices or availability.`),
@@ -74,7 +74,7 @@ const providers = {
   async gemini(env, task) {
     const base = env.GEMINI_BASE_URL || "https://generativelanguage.googleapis.com";
     const model = env.GEMINI_MODEL || "gemini-3.5-flash-lite";
-    const generationConfig = { temperature: 0.8, maxOutputTokens: task.maxTokens };
+    const generationConfig = { temperature: task.image ? 0.1 : 0.8, maxOutputTokens: task.maxTokens };
     if (task.json) generationConfig.responseMimeType = "application/json";
     const r = await fetch(`${base}/v1beta/models/${model}:generateContent`, {
       method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY },

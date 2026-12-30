@@ -1,4 +1,5 @@
 import { h, t, state, api, toast, copy, download, field, select, btn, errText, refreshMe } from "./core.js";
+import { mdLite } from "./views.js";
 
 const num = (v) => { const n = Number(String(v).replace(",", ".")); return Number.isFinite(n) ? n : NaN; };
 const fmt = (n, d = 6) => (Number.isFinite(n) ? String(Math.round(n * 10 ** d) / 10 ** d) : "—");
@@ -27,36 +28,78 @@ export function calc() {
   const inp = h("input", { placeholder: "12*(3+4)/2", inputmode: "text", autocomplete: "off" }); const res = h("div");
   const run = () => { res.replaceChildren(); try { res.append(out("= " + fmt(evalExpr(inp.value), 10))); } catch { res.append(h("div", { class: "notice bad" }, t("calc_bad"))); } };
   inp.addEventListener("keydown", (e) => e.key === "Enter" && run());
-  return h("div", { class: "stack" }, box(field(t("calc_expr"), inp, t("calc_hint")), btn("=", run), res), photoSolve());
+  return h("div", { class: "stack" }, photoSolve(), box(field(t("calc_expr"), inp, t("calc_hint")), btn("=", run), res));
 }
-// Photo of an example -> resized JPEG (<=1280px) -> /api/ai/photosolve
+// Photo of an example -> rotate / crop -> resized JPEG (<=1600px) -> /api/ai/photosolve
 function photoSolve() {
-  const file = h("input", { type: "file", accept: "image/*", hidden: true }), res = h("div"), prev = h("img", { class: "ph", alt: "", hidden: true });
-  const pick = btn(t("photo_pick"), () => file.click());
-  file.addEventListener("change", () => {
-    const f = file.files[0]; if (!f) return;
+  const cam = h("input", { type: "file", accept: "image/*", capture: "environment", hidden: true });
+  const gal = h("input", { type: "file", accept: "image/*", hidden: true });
+  const cv = h("canvas", { class: "crop", hidden: true }), note = h("input", { maxlength: "300", placeholder: t("photo_note_ph") });
+  const res = h("div", { class: "stack" });
+  let src = null, sel = null, start = null; // src: rotated source canvas, sel: crop area in source pixels
+  const bad = (msg) => res.replaceChildren(h("div", { class: "notice bad" }, msg));
+  const paint = () => {
+    const c = cv.getContext("2d"); c.drawImage(src, 0, 0);
+    if (!sel) return;
+    c.fillStyle = "rgba(0,0,0,.55)"; c.fillRect(0, 0, cv.width, cv.height);
+    c.drawImage(src, sel.x, sel.y, sel.w, sel.h, sel.x, sel.y, sel.w, sel.h);
+    c.strokeStyle = "#8b6cff"; c.lineWidth = Math.max(2, cv.width / 200); c.strokeRect(sel.x, sel.y, sel.w, sel.h);
+  };
+  const show = () => { cv.width = src.width; cv.height = src.height; sel = null; paint(); };
+  const point = (e) => { const r = cv.getBoundingClientRect(); const cl = (v, m) => Math.round(Math.min(m, Math.max(0, v))); return { x: cl((e.clientX - r.left) * cv.width / r.width, cv.width), y: cl((e.clientY - r.top) * cv.height / r.height, cv.height) }; };
+  cv.addEventListener("pointerdown", (e) => { start = point(e); sel = null; cv.setPointerCapture(e.pointerId); paint(); });
+  cv.addEventListener("pointermove", (e) => { if (!start) return; const p = point(e); sel = { x: Math.min(start.x, p.x), y: Math.min(start.y, p.y), w: Math.abs(p.x - start.x), h: Math.abs(p.y - start.y) }; paint(); });
+  const end = () => { start = null; if (sel && (sel.w < 40 || sel.h < 20)) { sel = null; paint(); } };
+  cv.addEventListener("pointerup", end); cv.addEventListener("pointercancel", end);
+  const rotate = btn(t("photo_rotate"), () => {
+    const n = document.createElement("canvas"); n.width = src.height; n.height = src.width;
+    const c = n.getContext("2d"); c.translate(n.width, 0); c.rotate(Math.PI / 2); c.drawImage(src, 0, 0); src = n; show();
+  }, "btn ghost");
+  const reset = btn(t("photo_reset"), () => { sel = null; paint(); }, "btn ghost");
+  const encode = () => {
+    const a = sel || { x: 0, y: 0, w: src.width, h: src.height }, n = document.createElement("canvas");
+    n.width = a.w; n.height = a.h; n.getContext("2d").drawImage(src, a.x, a.y, a.w, a.h, 0, 0, a.w, a.h);
+    let q = 0.88, data = n.toDataURL("image/jpeg", q).split(",")[1];
+    while (data.length > 850000 && q > 0.4) { q -= 0.12; data = n.toDataURL("image/jpeg", q).split(",")[1]; }
+    return data;
+  };
+  const answer = (text) => {
+    const m = /^[\s*#>]*(?:Answer|Ответ)[\s*]*:[\s*]*/im.exec(text);
+    const final = m ? text.slice(m.index + m[0].length).replace(/\*\*/g, "").trim() : "";
+    const steps = final ? text.slice(0, m.index).trim() : text;
+    return [final ? h("div", { class: "notice ok answer" }, h("span", { class: "muted small" }, t("photo_answer")), h("div", { class: "solve" }, final)) : null,
+      mdLite(steps), h("button", { type: "button", class: "btn ghost", onclick: () => copy(text) }, t("copy"))];
+  };
+  const solve = btn(t("photo_solve"), async () => {
+    if (!src) return;
     if (!state.me) return res.replaceChildren(h("a", { class: "btn", href: "#/login" }, t("login_required")));
-    res.replaceChildren(h("p", { class: "muted" }, t("loading")));
+    solve.disabled = true; res.replaceChildren(h("p", { class: "muted" }, t("generating")));
+    try { const r = await api("POST", "/api/ai/photosolve", { topic: note.value.trim() || "photo", image: encode(), language: state.lang }); await refreshMe(); res.replaceChildren(...answer(r.text).filter(Boolean)); }
+    catch (e) { bad(errText(e)); }
+    finally { solve.disabled = false; }
+  });
+  const editor = h("div", { class: "stack", hidden: true }, h("p", { class: "muted small" }, t("photo_crop_hint")), cv, h("div", { class: "row" }, rotate, reset), field(t("photo_note"), note), solve);
+  const load = (input) => {
+    const f = input.files[0]; if (!f) return; input.value = "";
+    res.replaceChildren();
     const fr = new FileReader();
-    fr.onerror = () => res.replaceChildren(h("div", { class: "notice bad" }, t("photo_bad")));
+    fr.onerror = () => bad(t("photo_bad"));
     fr.onload = () => {
       const img = new Image();
-      img.onerror = () => res.replaceChildren(h("div", { class: "notice bad" }, t("photo_bad")));
-      img.onload = async () => {
-        const k = Math.min(1, 1280 / Math.max(img.width, img.height)), cv = document.createElement("canvas");
-        cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
-        const cx = cv.getContext("2d"); cx.fillStyle = "#fff"; cx.fillRect(0, 0, cv.width, cv.height); cx.drawImage(img, 0, 0, cv.width, cv.height);
-        let q = 0.82, data = cv.toDataURL("image/jpeg", q).split(",")[1];
-        while (data.length > 850000 && q > 0.4) { q -= 0.12; data = cv.toDataURL("image/jpeg", q).split(",")[1]; }
-        prev.src = cv.toDataURL("image/jpeg", 0.5); prev.hidden = false;
-        try { const r = await api("POST", "/api/ai/photosolve", { topic: "photo", image: data, language: state.lang }); await refreshMe(); res.replaceChildren(h("div", { class: "notice ok solve" }, r.text), btn(t("copy"), () => copy(r.text), "btn ghost")); }
-        catch (e) { res.replaceChildren(h("div", { class: "notice bad" }, errText(e))); }
+      img.onerror = () => bad(t("photo_bad"));
+      img.onload = () => {
+        const k = Math.min(1, 1600 / Math.max(img.width, img.height));
+        src = document.createElement("canvas"); src.width = Math.round(img.width * k); src.height = Math.round(img.height * k);
+        const c = src.getContext("2d"); c.fillStyle = "#fff"; c.fillRect(0, 0, src.width, src.height); c.drawImage(img, 0, 0, src.width, src.height);
+        editor.hidden = false; cv.hidden = false; show();
       };
       img.src = fr.result;
     };
-    fr.readAsDataURL(f); file.value = "";
-  });
-  return box(h("h2", {}, t("photo_title")), h("p", { class: "muted small" }, t("photo_hint")), file, pick, prev, res);
+    fr.readAsDataURL(f);
+  };
+  cam.addEventListener("change", () => load(cam)); gal.addEventListener("change", () => load(gal));
+  return box(h("h2", {}, t("photo_title")), h("p", { class: "muted small" }, t("photo_hint")), cam, gal,
+    h("div", { class: "row" }, btn(t("photo_camera"), () => cam.click()), btn(t("photo_gallery"), () => gal.click(), "btn ghost")), editor, res);
 }
 export function percent() {
   const a = h("input", { type: "number", step: "any" }), b = h("input", { type: "number", step: "any" }), res = h("div");
