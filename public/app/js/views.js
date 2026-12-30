@@ -254,7 +254,7 @@ export function support() {
   const email = h("input", { type: "email", maxlength: "254", value: state.me?.user?.email || "" }), msg = h("textarea", { maxlength: "2000" });
   const res = h("div"), holder = h("div"), tok = turnstile(holder); const b = btn(t("send"), null);
   b.addEventListener("click", busy(b, async () => { try { await api("POST", "/api/support", { email: email.value, message: msg.value, turnstile: tok.v }); msg.value = ""; res.replaceChildren(h("div", { class: "notice ok" }, t("support_sent"))); } catch (e) { res.replaceChildren(h("div", { class: "notice bad" }, errText(e))); } }));
-  return box(h("h2", {}, t("support")), h("p", { class: "muted" }, t("support_desc")), field(t("email"), email), field(t("message"), msg), holder, b, res,
+  return box(h("h2", {}, t("support")), h("p", { class: "muted" }, t("support_desc")), field(t("support_email"), email), field(t("message"), msg), holder, b, res,
     h("p", { class: "muted small" }, t("support_mail") + " ", h("a", { href: "mailto:daysayprod@gmail.com" }, "daysayprod@gmail.com"), ". ", h("a", { href: "/privacy.html" }, t("privacy"))));
 }
 function supportInbox() {

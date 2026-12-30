@@ -593,6 +593,7 @@ export const EN = {
   "test_mode_note": "Payments run in Stripe test mode: no real money is charged.",
   "vat_note": "Prices as shown; taxes may be added at checkout where applicable.",
   "support": "Support",
+  "support_email": "Your email",
   "support_desc": "Something broke or you have a question? Write to us, we will reply by email.",
   "support_sent": "Message sent. We will reply by email.",
   "support_mail": "Or email us at",
